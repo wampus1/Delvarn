@@ -1,0 +1,87 @@
+# Delvarn
+
+A top-down, physics-based exploration and survival game. Everything is weighty, slow and dangerous. Light is scarce, darkness hides everything, and the game shows you what it means instead of telling you.
+
+You live in **Burgenweist**, a half-abandoned town built around **The Abyss**. Gear up, talk to the few who stayed, then step through the gap in the railing and fall. Below are procedurally generated caves and ruins full of things that crawl, squirm and reach. The only way home is to wake a **runic circle** and survive while it charges. Everything that lives down there hears it.
+
+## Running
+
+```bash
+npm install
+```
+
+```bash
+npm run dev
+```
+
+Open the printed local URL and click the title. `npm run build` type-checks and produces a static build in `dist/`.
+
+On the title screen, **Delete** wipes your saved profile.
+
+## Controls
+
+| Input | Action |
+|---|---|
+| WASD | move (heavy; you accelerate and turn slowly) |
+| Mouse | face / aim |
+| Left mouse | attack (wind-up, swing, recover) |
+| Right mouse | throw your held light |
+| Shift | sprint (loud, tiring) |
+| Ctrl / C | creep (silent, slow) |
+| Space | shove (push crates, boulders, creatures) |
+| E | interact (a faint diamond marks what you can touch) |
+| F | throw an oil flask |
+| Q | use a bandage |
+| Tab / I | inventory (the world does not pause) |
+
+## Design pillars
+
+- **Show, don't tell.** There's no health bar: pain shows as a red pulse at the screen edges and a heartbeat, exhaustion as breathing and a narrowing view, and a dying torch as a shrinking, guttering light. Scrolls are unidentified gibberish until you read them. Quests are kept as remembered lines of dialogue, not as a quest log.
+- **Light is the resource.** All lighting is raycast: every light builds a visibility polygon against the wall geometry and against movable occluders like crates, so shadows shift as you push things. What you can't see from where you stand is black. Creatures are silhouettes, and in the dark you may see only their eyes.
+- **Weight.** The player, monsters and props are physics bodies. Swings commit your body forward, blunt weapons stop on impact, and crates slide and keep sliding.
+- **Emergence.** Fire spreads by heat between flammable things (crates, barrels, webs, shelves, fungus, straw dummies, oil). Oil barrels explode. Water puts things out. Anything that slides into a chasm falls, monsters included.
+
+## What's in this first slice
+
+**Town (Burgenweist)**
+- Streets, a central plaza with The Abyss (fenced, with one gap), abandoned houses with collapsed walls, sparse lamp posts and dead ones.
+- NPCs: **Hedda** (general goods), **Brann** (smith), **Ilse** (archivist and scrolls), the one who sits at the edge, and Pim.
+- Your **home**: a stash chest (persistent storage) and a bed (rest and save).
+- A **training yard** with straw dummies whose arms can be cut off, plus crates, barrels and a brazier to experiment with.
+- Quests: crawler legs for Brann, pale moss for Hedda, Ilse's signet and hollow arms, and the drowned bell for the one at the edge.
+
+**The Abyss**
+- Levels are generated per descent: cellular-automata caves mixed with built rooms, joined by MST corridors and winding tunnels.
+- 18 room kinds: landing, runic, crypt, storage, pillared hall, flooded, fungal grotto, web nest, chasm with bridge, shrine, library, collapsed, forge, worm burrow, barracks, statue gallery, cavern, stream.
+- Chasms take you deeper. Deeper levels are darker, with larger and more numerous creatures and better loot.
+- Monsters, all procedurally animated:
+  - **Crawler**: eight IK legs with gait stepping. Slashing weapons sever legs, and severed legs twitch and can be collected; fewer legs means slower. Crawlers are afraid of fire: they circle at the edge of your torchlight until courage or your fuel runs out.
+  - **Worm**: a segmented chain that squirms. It's blind and hunts by sound. Cut it in the middle and the tail becomes a new worm.
+  - **Hollow**: a lurching husk drawn to moving light, including torches you throw to distract it. Its arms can be severed, which leaves it nearly harmless.
+- Statues that turn to face you, but only when you aren't looking.
+- Loot categories: weapons (slash, blunt, pierce, crossbow), armor, lights with fuel, ammo, currency, artifacts with passive effects, unidentified scrolls, consumables, quest items and trophies.
+- Runic circle: press E to wake it. It charges only while you stay near, calls every creature toward it, and returns you to town when it completes with you inside it.
+- Death: you wake at home. Everything you carried stays below, and half your marks go with it.
+
+**Audio** is fully procedural (Web Audio): drones that deepen with depth, wind, drips, distant stone, bells over the town, positional fire crackle, skittering, moans, rune tones, heartbeat and breathing.
+
+## Code map
+
+```
+src/
+  main.ts               boot, title, main loop
+  core/                 math & RNG, input, physics (circles + AABBs), procedural audio
+  world/                tile map + merged wall segments, A* pathing, town & dungeon generators
+  render/               raycast visibility polygons, map pre-render, particles
+  entities/             player, monsters (crawler / worm / hollow), props, NPCs
+  game/                 Game (scene, update, lighting pipeline, fire, transitions), items, profile/save, dialogue & quests
+  ui/                   DOM panels: inventory, dialogue, shop, stash
+```
+
+## Roadmap ideas
+
+- More creature families (swarms drawn to light, ceiling droppers, something that only moves in darkness)
+- Traps and pressure plates, doors that can be barred or burned
+- Throwable/pushable interactions: rolling boulders into creatures, collapsing bridges
+- Smoother cave geometry (marching squares) and wall-height shading
+- Gamepad support, settings, accessibility options

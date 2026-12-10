@@ -1,0 +1,18 @@
+{
+  "name": "delvarn",
+  "version": "0.1.0",
+  "description": "Delvarn - a top-down physics-based exploration and survival game",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc"
+  },
+  "license": "ISC",
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  },
+  "private": true,
+  "type": "module"
+}
