@@ -5,8 +5,6 @@ export interface QuestDef {
   giver: string;
   /** what they say when they ask */
   ask: string;
-  /** remembered line, shown among your remembered words */
-  remember: string;
   need: { id: string; qty: number };
   reward: { marks?: number; items?: [string, number][] };
   thanks: string;
@@ -102,42 +100,36 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'legs', giver: 'brann',
     ask: 'I need crawler legs. Four. The joints are better than anything I can make. Cut them clean.',
-    remember: '“Four crawler legs. Cut them clean.” — Brann',
     need: { id: 'crawler_leg', qty: 4 }, reward: { marks: 40, items: [['mace', 1]] },
     thanks: 'Good joints. Here. You\'ll need something heavier.',
   },
   {
     id: 'moss', giver: 'hedda',
     ask: 'There\'s a moss that glows, down there in the wet places. Three handfuls and the old lantern\'s yours.',
-    remember: '“Three handfuls of the glowing moss.” — Hedda',
     need: { id: 'pale_moss', qty: 3 }, reward: { items: [['lantern', 1], ['oil', 2]] },
     thanks: 'It still glows a little. Here, it was his. Mind the crack.',
   },
   {
     id: 'signet', giver: 'ilse',
     ask: 'My brother wore a signet. A heron, cut in black stone. He would have kept it somewhere safe. A chest, I think.',
-    remember: '“A heron, cut in black stone.” — Ilse',
     need: { id: 'signet', qty: 1 }, reward: { marks: 60, items: [['wick_stone', 1]] },
     thanks: '…Thank you. Take this. He found it. It made his candles last.',
   },
   {
     id: 'arms', giver: 'ilse', after: 'signet',
     ask: 'The tall ones. The hollow ones. I would like to study their arms. Two, if you can bear it.',
-    remember: '“Two arms of the hollow ones.” — Ilse',
     need: { id: 'hollow_arm', qty: 2 }, reward: { marks: 50, items: [['scroll_return', 1], ['chain', 1]] },
     thanks: 'Lighter than they should be. As I thought. Here.',
   },
   {
     id: 'bell', giver: 'wanderer',
     ask: 'Below the second dark there is a bell that rang underwater. Bring it to me.',
-    remember: '“A bell that rang underwater.” — the one at the edge',
     need: { id: 'drowned_bell', qty: 1 }, reward: { items: [['eye_ossen', 1], ['scroll_return', 2]] },
     thanks: 'Ah. Listen. …No, you can\'t hear it yet.',
   },
   {
     id: 'dust', giver: 'pim',
     ask: 'There are dark things that hate the light. If you catch some of them in your hand, can I have it? Two handfuls. I\'ll give you my thread.',
-    remember: '“Two handfuls of the dark that hates the light.” — Pim',
     need: { id: 'gloam_dust', qty: 2 }, reward: { items: [['pale_thread', 1], ['flare', 2]] },
     thanks: 'It\'s so cold! Here. Tie it round your wrist and you\'ll be quick.',
   },

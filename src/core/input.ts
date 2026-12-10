@@ -13,6 +13,9 @@ export class Input {
   constructor(target: HTMLElement) {
     window.addEventListener('keydown', (e) => {
       const k = e.key.toLowerCase();
+      // writing in the notebook is not walking
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT') && k !== 'escape') return;
       if (k === 'tab' || k === ' ') e.preventDefault();
       if (!this.down.has(k)) this.pressedSet.add(k);
       this.down.add(k);

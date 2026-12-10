@@ -1,6 +1,6 @@
 import { RNG } from '../core/math';
 
-export type ItemCat = 'weapon' | 'armor' | 'light' | 'ammo' | 'currency' | 'artifact' | 'scroll' | 'quest' | 'consumable' | 'trophy';
+export type ItemCat = 'weapon' | 'armor' | 'light' | 'shield' | 'ammo' | 'currency' | 'artifact' | 'scroll' | 'quest' | 'consumable' | 'trophy';
 export type DamageKind = 'slash' | 'blunt' | 'pierce' | 'ranged';
 
 export interface WeaponStats {
@@ -27,6 +27,8 @@ export interface ItemDef {
   weapon?: WeaponStats;
   armor?: { protect: number; slow: number; shape: 'pad' | 'chain' | 'plate' };
   light?: { radius: number; fuel: number; color: [number, number, number]; shape: 'torch' | 'lantern' };
+  /** held in the off-hand instead of a light. cover: half-angle guarded, cost: stamina per point of damage stopped */
+  shield?: { cover: number; cost: number; shape: 'buckler' | 'kite' | 'tower'; slow: number };
   /** effect id for artifacts / scrolls / consumables */
   effect?: string;
   minDepth?: number;
@@ -64,6 +66,11 @@ const D: ItemDef[] = [
   // --- light
   { id: 'torch', name: 'Pitch Torch', cat: 'light', desc: 'Wrapped tight. It will not last.', value: 6, weight: 1, light: { radius: 230, fuel: 150, color: [1, 0.62, 0.3], shape: 'torch' } },
   { id: 'lantern', name: 'Hooded Lantern', cat: 'light', desc: 'Its glass has a crack shaped like a river.', value: 90, weight: 2, light: { radius: 270, fuel: 360, color: [1, 0.8, 0.5], shape: 'lantern' } },
+
+  // --- shields: they take the hand that would hold your light
+  { id: 'buckler', name: 'Iron-rimmed Buckler', cat: 'shield', desc: 'Small enough to forget. Until it saves you.', value: 50, weight: 2.5, shield: { cover: 1.0, cost: 0.9, shape: 'buckler', slow: 0.0 } },
+  { id: 'kite', name: 'Wayfarer\'s Kite Shield', cat: 'shield', desc: 'The sigil has been scraped away with care.', value: 120, weight: 5, minDepth: 1, shield: { cover: 1.3, cost: 0.6, shape: 'kite', slow: 0.04 } },
+  { id: 'tower', name: 'Pavise of the Last Gate', cat: 'shield', desc: 'You could sleep behind it. Someone did.', value: 240, weight: 11, minDepth: 3, shield: { cover: 1.6, cost: 0.35, shape: 'tower', slow: 0.1 } },
 
   // --- ammo
   { id: 'bolts', name: 'Iron Bolts', cat: 'ammo', desc: 'Short, fat, fletched in grey.', value: 2, weight: 0.1, stack: true },
@@ -162,6 +169,7 @@ export function rollLoot(ctx: LootCtx, rich = false): Item {
     ['armor', rich ? 8 : 4],
     ['artifact', rich ? 8 : 2 + depth * 0.5],
     ['light', 8],
+    ['shield', rich ? 5 : 3],
     ['trophy', 6],
   ]);
   if (cat === 'currency') return makeItem('marks', rng.int(3, 10 + depth * 8) * (rich ? 2 : 1));
@@ -173,97 +181,4 @@ export function rollLoot(ctx: LootCtx, rich = false): Item {
   return makeItem(d.id, d.stack ? rng.int(1, 2) : 1);
 }
 
-/** Simple monotone icons so every item reads as a silhouette. */
-export function drawIcon(ctx: CanvasRenderingContext2D, id: string, s: number) {
-  const d = ITEMS[id];
-  ctx.save();
-  ctx.translate(s / 2, s / 2);
-  ctx.scale(s / 32, s / 32);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  const fg = '#c9bfa8';
-  const dim = '#7d7462';
-  ctx.strokeStyle = fg;
-  ctx.fillStyle = fg;
-  ctx.lineWidth = 2;
-  const line = (pts: number[], w = 2) => { ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]); ctx.stroke(); };
-  const circ = (x: number, y: number, r: number, fill = true) => { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); fill ? ctx.fill() : ctx.stroke(); };
-  const w = d.weapon, a = d.armor, l = d.light;
-  if (w) {
-    ctx.rotate(-Math.PI / 4);
-    switch (w.shape) {
-      case 'sword': line([0, 12, 0, -13], 3); line([-5, 7, 5, 7]); break;
-      case 'dagger': line([0, 9, 0, -8], 2.5); line([-4, 5, 4, 5]); break;
-      case 'axe': line([0, 13, 0, -11], 2.5); ctx.beginPath(); ctx.moveTo(0, -11); ctx.quadraticCurveTo(10, -10, 9, -2); ctx.lineTo(0, -5); ctx.fill(); break;
-      case 'cleaver': line([0, 13, 0, 4], 3); ctx.fillRect(-3, -14, 10, 18); break;
-      case 'cudgel': line([0, 13, 0, -6], 3); circ(0, -9, 5); circ(3, -4, 2); break;
-      case 'mace': line([0, 13, 0, -5], 2.5); circ(0, -9, 4); for (let i = 0; i < 6; i++) { const an = (i / 6) * Math.PI * 2; line([0, -9, Math.cos(an) * 7, -9 + Math.sin(an) * 7], 2); } break;
-      case 'spear': line([0, 15, 0, -10], 2); ctx.beginPath(); ctx.moveTo(0, -16); ctx.lineTo(3, -9); ctx.lineTo(-3, -9); ctx.fill(); line([-4, -7, 4, -7], 1.5); break;
-      case 'sickle': line([0, 13, 0, 2], 2.5); ctx.beginPath(); ctx.arc(5, -4, 8, Math.PI * 0.95, Math.PI * 2.1); ctx.lineWidth = 2.5; ctx.stroke(); break;
-      case 'hammer': line([0, 14, 0, -6], 3); ctx.fillRect(-8, -13, 16, 8); break;
-      case 'crossbow': ctx.rotate(Math.PI / 4); line([0, 12, 0, -10], 3); ctx.beginPath(); ctx.arc(0, 2, 12, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke(); ctx.strokeStyle = dim; line([-10, -4, 10, -4], 1); break;
-    }
-  } else if (a) {
-    ctx.beginPath();
-    ctx.moveTo(-10, -10); ctx.lineTo(-5, -13); ctx.lineTo(5, -13); ctx.lineTo(10, -10); ctx.lineTo(12, 0); ctx.lineTo(8, 0); ctx.lineTo(8, 12); ctx.lineTo(-8, 12); ctx.lineTo(-8, 0); ctx.lineTo(-12, 0); ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = '#2a2622';
-    if (a.shape === 'chain') for (let y = -8; y < 12; y += 4) line([-7, y, 7, y], 1);
-    if (a.shape === 'plate') { line([0, -12, 0, 12], 1.5); line([-8, 2, 8, 2], 1.5); }
-    if (a.shape === 'pad') for (let x = -5; x <= 5; x += 5) line([x, -10, x, 11], 1);
-  } else if (l) {
-    if (l.shape === 'torch') { line([0, 14, 0, -4], 3); ctx.fillStyle = '#e09a4a'; ctx.beginPath(); ctx.moveTo(0, -15); ctx.quadraticCurveTo(7, -6, 0, -3); ctx.quadraticCurveTo(-7, -6, 0, -15); ctx.fill(); }
-    else { ctx.strokeRect(-7, -8, 14, 18); line([-4, -12, 4, -12], 2); ctx.fillStyle = '#e0b060'; circ(0, 1, 4); }
-  } else {
-    switch (d.cat) {
-      case 'currency': ctx.fillStyle = '#b39b5c'; circ(-4, 3, 6); circ(4, -2, 6); ctx.strokeStyle = '#5a4a2a'; circ(4, -2, 3, false); break;
-      case 'ammo': for (let i = -1; i <= 1; i++) { line([i * 5 - 3, 12, i * 5 + 3, -12], 1.5); } break;
-      case 'scroll': ctx.fillRect(-8, -10, 16, 20); ctx.fillStyle = '#2a2622'; for (let y = -6; y < 8; y += 4) ctx.fillRect(-5, y, 10, 1.2); ctx.fillStyle = fg; circ(-8, -10, 3); circ(8, 10, 3); break;
-      case 'consumable':
-        if (d.effect === 'bandage') { ctx.fillRect(-10, -4, 20, 8); ctx.fillStyle = '#7a3030'; ctx.fillRect(-2, -4, 4, 8); }
-        else if (d.effect === 'oil') { ctx.beginPath(); ctx.moveTo(-3, -12); ctx.lineTo(3, -12); ctx.lineTo(3, -6); ctx.lineTo(8, 0); ctx.lineTo(8, 12); ctx.lineTo(-8, 12); ctx.lineTo(-8, 0); ctx.lineTo(-3, -6); ctx.fill(); }
-        else if (d.effect === 'flare') { ctx.fillStyle = '#8a3a2a'; ctx.fillRect(-3, -12, 6, 22); ctx.fillStyle = '#e0a080'; ctx.fillRect(-3, -14, 6, 3); }
-        else if (d.effect === 'salts') { ctx.fillRect(-5, -8, 10, 16); ctx.fillStyle = '#2a2622'; ctx.fillRect(-5, -8, 10, 4); }
-        else { ctx.beginPath(); ctx.ellipse(0, 0, 11, 7, 0.3, 0, Math.PI * 2); ctx.fill(); }
-        break;
-      case 'artifact':
-        ctx.fillStyle = '#9fb4c4';
-        if (d.effect === 'sight') { ctx.beginPath(); ctx.ellipse(0, 0, 12, 7, 0, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#1a1a1a'; circ(0, 0, 4); }
-        else if (d.effect === 'regen') { ctx.beginPath(); ctx.moveTo(0, 12); ctx.bezierCurveTo(-16, 0, -8, -14, 0, -5); ctx.bezierCurveTo(8, -14, 16, 0, 0, 12); ctx.fill(); }
-        else if (d.effect === 'quiet') { ctx.beginPath(); ctx.moveTo(-9, 8); ctx.quadraticCurveTo(-9, -12, 0, -12); ctx.quadraticCurveTo(9, -12, 9, 8); ctx.closePath(); ctx.fill(); }
-        else if (d.effect === 'nimble') { ctx.strokeStyle = '#d8d4c8'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-12, 8); ctx.bezierCurveTo(-4, -16, 4, 16, 12, -8); ctx.stroke(); }
-        else if (d.effect === 'moth') { ctx.beginPath(); ctx.ellipse(-6, 0, 7, 10, -0.4, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.ellipse(6, 0, 7, 10, 0.4, 0, Math.PI * 2); ctx.fill(); }
-        else if (d.effect === 'fireward') { ctx.fillStyle = '#c0603a'; circ(0, 0, 7); }
-        else { ctx.beginPath(); ctx.moveTo(0, -12); ctx.lineTo(8, 0); ctx.lineTo(0, 12); ctx.lineTo(-8, 0); ctx.fill(); }
-        break;
-      case 'quest':
-        ctx.fillStyle = '#a8c0a0';
-        if (d.id === 'signet') { ctx.lineWidth = 3; ctx.strokeStyle = '#a8c0a0'; circ(0, 3, 7, false); ctx.fillRect(-4, -10, 8, 6); }
-        else if (d.id === 'pale_moss') { for (let i = 0; i < 5; i++) circ(Math.cos(i * 1.3) * 6, Math.sin(i * 1.3) * 6, 4); }
-        else { ctx.beginPath(); ctx.moveTo(-9, 8); ctx.quadraticCurveTo(-9, -12, 0, -12); ctx.quadraticCurveTo(9, -12, 9, 8); ctx.closePath(); ctx.fill(); circ(0, 11, 3); }
-        break;
-      case 'trophy':
-        if (d.id === 'crawler_leg') line([-12, 10, -2, -4, 12, -10], 2.5);
-        else if (d.id === 'hollow_arm') line([-12, 12, 0, 0, 6, -12, 10, -14], 3);
-        else if (d.id === 'worm_flesh') { for (let i = -2; i <= 2; i++) circ(i * 5, Math.sin(i) * 3, 5); }
-        else if (d.id === 'gloam_dust') { ctx.fillStyle = '#1a1a22'; circ(0, 3, 9); ctx.fillStyle = '#5a5a70'; circ(-3, 0, 1.5); circ(3, 0, 1.5); }
-        else if (d.id === 'gem') { ctx.fillStyle = '#7a8fb0'; ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(9, -2); ctx.lineTo(0, 11); ctx.lineTo(-9, -2); ctx.fill(); }
-        else { circ(0, -6, 5); ctx.fillRect(-6, -2, 12, 14); }
-        break;
-    }
-  }
-  ctx.restore();
-}
-
-const iconCache = new Map<string, string>();
-export function iconURL(id: string): string {
-  let u = iconCache.get(id);
-  if (!u) {
-    const c = document.createElement('canvas');
-    c.width = c.height = 64;
-    drawIcon(c.getContext('2d')!, id, 64);
-    u = c.toDataURL();
-    iconCache.set(id, u);
-  }
-  return u;
-}
+export { drawIcon, iconURL } from './icons';

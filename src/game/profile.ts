@@ -24,6 +24,8 @@ export interface Profile {
   deepest: number;
   /** lines people have said to you that you chose to remember */
   memories: string[];
+  /** the notebook: whatever you chose to write down, page by page */
+  notes: string[];
   talked: Record<string, number>;
 }
 
@@ -43,6 +45,7 @@ export function newProfile(): Profile {
     deaths: 0,
     deepest: 0,
     memories: [],
+    notes: Array(16).fill(''),
     talked: {},
   };
 }
@@ -53,7 +56,11 @@ export function loadProfile(): Profile {
     if (raw) {
       const p = JSON.parse(raw) as Profile;
       const valid = (it: Item | null) => !it || !!ITEMS[it.id];
-      if (p.inv.every(valid) && p.stash.every(valid)) return { ...newProfile(), ...p };
+      if (p.inv.every(valid) && p.stash.every(valid)) {
+        const merged = { ...newProfile(), ...p };
+        while (merged.notes.length < 16) merged.notes.push('');
+        return merged;
+      }
     }
   } catch { /* fall through */ }
   return newProfile();

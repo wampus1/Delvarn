@@ -5,6 +5,8 @@ import { ITEMS, WeaponStats, makeItem } from '../game/items';
 import { carriedWeight, hasArtifact, countItem, removeItem } from '../game/profile';
 import { audio } from '../core/audio';
 import { TAU, clamp, turnToward, rand, angleDiff, flicker } from '../core/math';
+
+const easeOut = (t: number) => 1 - (1 - t) ** 3;
 import { makeLight } from '../render/lighting';
 import { ItemDrop, Projectile, SIL, drawFlame } from './props';
 import { T } from '../world/tilemap';
@@ -46,6 +48,15 @@ export class Player extends Entity {
   frozen = 0;
   /** 0..1 while falling into the dark */
   fallT = 0;
+  /** guard: held state, how raised (0..1), and how long it has been held (a fresh guard parries) */
+  guarding = false;
+  guard = 0;
+  guardHeld = 0;
+  /** the guard shudders when struck */
+  guardKick = 0;
+  parryT = 0;
+  parryX = 0;
+  parryY = 0;
   constructor(x: number, y: number, g: Game) {
     super();
     this.body = new Body(x, y, 'circle', 9, 70);
@@ -55,6 +66,12 @@ export class Player extends Entity {
     this.hp = this.maxHp = 100;
     this.light = makeLight(x, y, 230, [1, 0.62, 0.3], 1, 0.45);
     void g;
+  }
+
+  /** the off-hand item's shield stats, if a shield is held */
+  shieldDef(g: Game) {
+    const o = g.profile.equip.light;
+    return o ? ITEMS[o.id].shield ?? null : null;
   }
 
   weaponStats(g: Game): WeaponStats {
@@ -108,10 +125,13 @@ export class Player extends Entity {
     if (ml > 0) { mx /= ml; my /= ml; }
     this.creeping = control && (inp.isDown('control') || inp.isDown('c'));
     const wantSprint = control && inp.isDown('shift') && ml > 0 && !this.creeping;
-    this.sprinting = wantSprint && this.stamina > 2;
+    this.sprinting = wantSprint && this.stamina > 2 && !this.guarding;
     let speed = this.creeping ? 34 : this.sprinting ? 118 : 72;
     speed *= burden;
     if (this.phase !== 'idle') speed *= 0.45;
+    if (this.guarding) speed *= 0.5;
+    const sh = this.shieldDef(g);
+    if (sh) speed *= 1 - sh.slow;
     if (b.inWater) speed *= 0.6;
     if (this.hp < this.maxHp * 0.25) speed *= 0.85;
     if (this.dodgeT > 0) {
@@ -132,13 +152,13 @@ export class Player extends Entity {
     // ---- facing: heavy, follows the cursor
     const [wx, wy] = g.screenToWorld(inp.mouseX, inp.mouseY);
     const want = Math.atan2(wy - this.y, wx - this.x);
-    const turnRate = this.phase === 'swing' ? 0.8 : this.phase === 'windup' ? 3 : 9;
+    const turnRate = this.phase === 'swing' ? 0.8 : this.phase === 'windup' ? 3 : this.guarding ? 5.5 : 9;
     if (control) this.facing = turnToward(this.facing, want, turnRate * dt);
 
     // ---- stamina
     if (this.sprinting) { this.stamina -= 16 * dt; this.staminaDelay = 0.8; }
     this.staminaDelay -= dt;
-    if (this.staminaDelay <= 0 && this.phase === 'idle') this.stamina = Math.min(this.maxStamina, this.stamina + 24 * dt);
+    if (this.staminaDelay <= 0 && this.phase === 'idle') this.stamina = Math.min(this.maxStamina, this.stamina + (this.guarding ? 8 : 24) * dt);
     if (this.stamina < 0) this.stamina = 0;
 
     // ---- noise
@@ -154,7 +174,8 @@ export class Player extends Entity {
     if (this.stepAcc > stride) {
       this.stepAcc = 0;
       const tile = g.map.tileAt(this.x, this.y);
-      audio.step(this.x, this.y, (this.creeping ? 0.3 : this.sprinting ? 1.3 : 0.8) * (armor?.shape === 'plate' ? 1.4 : 1), tile === T.Water);
+      const surf = tile === T.Water ? 'water' : tile === T.Wood || tile === T.Bridge ? 'wood' : tile === T.Grass || tile === T.Moss ? 'grass' : tile === T.Dirt || tile === T.Rubble ? 'dirt' : 'stone';
+      audio.step(this.x, this.y, (this.creeping ? 0.3 : this.sprinting ? 1.3 : 0.8) * (armor?.shape === 'plate' ? 1.4 : 1), surf);
       if (tile === T.Water) g.particles.burst('drip', this.x, this.y, 3, 30, 0.4, 1.5, [60, 70, 80]);
       else if (this.sprinting) g.particles.burst('dust', this.x, this.y, 2, 15, 0.8, 2, [70, 65, 58]);
     }
@@ -173,11 +194,20 @@ export class Player extends Entity {
     // ---- artifacts
     if (hasArtifact(prof, 'regen') && this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + 0.5 * dt);
 
+    // ---- guard: raised with the right hand's weapon or the left's shield
+    const wantGuard = control && inp.mouseDown[2] && this.phase === 'idle' && this.dodgeT <= 0 && this.frozen <= 0 && this.stamina > 0;
+    if (wantGuard && !this.guarding) { this.guardHeld = 0; audio.lift(); }
+    this.guarding = wantGuard;
+    if (this.guarding) this.guardHeld += dt;
+    this.guard += ((this.guarding ? 1 : 0) - this.guard) * (1 - Math.exp(-20 * dt));
+    this.guardKick = Math.max(0, this.guardKick - dt * 5);
+    this.parryT = Math.max(0, this.parryT - dt);
+
     // ---- actions
     this.updateAttack(dt, g);
     if (!control) return;
-    if (inp.mousePressed(0) && this.phase === 'idle' && this.frozen <= 0) this.beginAttack(g);
-    if (inp.mousePressed(2)) this.throwLight(g);
+    if (inp.mousePressed(0) && this.phase === 'idle' && this.frozen <= 0) { this.guarding = false; this.beginAttack(g); }
+    if (inp.pressed('r')) this.throwLight(g);
     if (inp.pressed('f')) this.throwFlask(g);
     if (inp.pressed(' ')) { if (ml > 0) this.dodge(g, mx, my); else this.shove(g); }
     if (inp.pressed('q')) g.useItemById('bandage');
@@ -189,8 +219,9 @@ export class Player extends Entity {
     const it = prof.equip.light;
     const [hx, hy] = this.handPos();
     L.x = hx; L.y = hy;
-    if (it && (it.fuel ?? 0) > 0) {
-      const d = ITEMS[it.id].light!;
+    const ld = it ? ITEMS[it.id].light : undefined;
+    if (it && ld && (it.fuel ?? 0) > 0) {
+      const d = ld;
       const rate = hasArtifact(prof, 'fuel') ? 0.55 : 1;
       if (g.scene === 'abyss') it.fuel = (it.fuel ?? 0) - dt * rate;
       if (this.body!.inWater && d.shape === 'torch' && g.map.tileAt(hx, hy) === T.Water && Math.random() < dt * 0.1) it.fuel = 0;
@@ -223,7 +254,7 @@ export class Player extends Entity {
 
   hasFlame(g: Game): boolean {
     const it = g.profile.equip.light;
-    return !!it && (it.fuel ?? 0) > 0 && ITEMS[it.id].light!.shape === 'torch';
+    return !!it && (it.fuel ?? 0) > 0 && ITEMS[it.id].light?.shape === 'torch';
   }
 
   private beginAttack(g: Game) {
@@ -248,7 +279,11 @@ export class Player extends Entity {
     this.trail = this.trail.filter((tr) => tr[4] < 0.18);
     const half = w.arc / 2;
     if (this.phase === 'idle') {
-      this.swingAngle = this.facing + (w.kind === 'pierce' || w.kind === 'ranged' ? 0 : 0.9 * this.swingDir);
+      const rest = this.facing + (w.kind === 'pierce' || w.kind === 'ranged' ? 0 : 0.9 * this.swingDir);
+      // guarding with the weapon: the blade comes across in front of you
+      const guardAng = this.facing - 0.95 + this.guardKick * 0.35;
+      const k = this.shieldDef(g) ? 0 : this.guard;
+      this.swingAngle = rest + angleDiff(rest, guardAng) * k;
       this.thrust = 0;
       return;
     }
@@ -310,8 +345,28 @@ export class Player extends Entity {
       const dmg = w.damage * this.power * rand(0.85, 1.15) * (this.stamina <= 0 ? 0.6 : 1);
       e.takeHit({ damage: dmg, kind: w.kind, x: tipX, y: tipY, dx, dy, force: w.force * this.power, source: this }, g, part);
       e.flashT = 0.09;
+      e.joltT = 0.16; e.joltX = dx * (2 + this.power * 1.5); e.joltY = dy * (2 + this.power * 1.5);
       if (this.power > 1.4 && 'stunned' in e) (e as unknown as { stunned: number }).stunned += (this.power - 1) * 0.7;
       if (e.isCreature) { g.hitstop(0.05 + (this.power - 1) * 0.08); g.shake((w.force / 120) * this.power); }
+      else {
+        // things answer back: a shove, a jolt, a short catch of the blade
+        const eb = e.body;
+        const heavy = !eb || eb.isStatic || eb.mass > 80;
+        if (eb && !eb.isStatic) {
+          eb.impulse(dx * w.force * 0.9 * this.power, dy * w.force * 0.9 * this.power);
+          eb.av += (Math.random() < 0.5 ? -1 : 1) * w.force * 0.01 * this.power;
+        }
+        g.hitstop(0.03 + (this.power - 1) * 0.04);
+        g.shake(1.2 + (w.force / 300) * this.power);
+        audio.thud(tipX, tipY, 0.25 * this.power);
+        g.particles.burst('dust', tipX, tipY, 4, 40, 0.6, 1.8, [80, 72, 60], false, -dx, -dy, 1);
+        if (heavy) {
+          // it does not give: the weapon rebounds and your arms feel it
+          this.phase = 'recover'; this.phaseT = 0;
+          this.body!.impulse(-dx * 1600, -dy * 1600);
+          g.particles.burst('spark', tipX, tipY, 6, 160, 0.3, 1.2, [255, 220, 170], true, -dx, -dy, 1.4);
+        }
+      }
       g.particles.burst('spark', tipX, tipY, w.kind === 'blunt' ? 3 : 5, 120, 0.25, 1.2, [255, 230, 190], true, dx, dy, 1.2);
       // a blunt weapon stops on what it hits
       if (w.kind === 'blunt' && e.isCreature) { this.phase = 'recover'; this.phaseT = 0; }
@@ -329,7 +384,7 @@ export class Player extends Entity {
 
   throwLight(g: Game) {
     const it = g.profile.equip.light;
-    if (!it || (it.fuel ?? 0) <= 0) return;
+    if (!it || !ITEMS[it.id].light || (it.fuel ?? 0) <= 0) return;
     g.profile.equip.light = null;
     audio.stopLoop('ptorch');
     const [hx, hy] = this.handPos();
@@ -392,19 +447,79 @@ export class Player extends Entity {
     g.noise(this.x, this.y, 120);
   }
 
+  /**
+   * Meet a blow with the guard. Returns the share of damage that gets through,
+   * or -1 when nothing does and the hit is finished with.
+   */
+  private meetBlow(hit: Hit, g: Game): number {
+    const src = hit.source;
+    if (!this.guarding || this.guard < 0.5 || !src || hit.kind === 'fire' || hit.kind === 'explosion') return 1;
+    const sh = this.shieldDef(g);
+    const toSrc = Math.atan2(src.y - this.y, src.x - this.x);
+    const cover = sh ? sh.cover : 1.1;
+    if (Math.abs(angleDiff(this.facing, toSrc)) > cover) return 1;
+    const cx = this.x + Math.cos(toSrc) * 14, cy = this.y + Math.sin(toSrc) * 14;
+    const away = [Math.cos(toSrc), Math.sin(toSrc)];
+    const stunnable = 'stunned' in src;
+    if (this.guardHeld < 0.2 && stunnable) {
+      // a parry: the blow is turned at the last moment and its owner is left open
+      const m = src as unknown as { stunned: number; flashT: number };
+      m.stunned = Math.max(m.stunned, 1.6);
+      m.flashT = 0.2;
+      src.body?.impulse(away[0] * 9000 * Math.min(1, src.body.mass / 60), away[1] * 9000 * Math.min(1, src.body.mass / 60));
+      this.stamina = Math.min(this.maxStamina, this.stamina + 12);
+      this.parryT = 0.55; this.parryX = cx; this.parryY = cy;
+      this.guardKick = 1;
+      this.invuln = 0.25;
+      g.hitstop(0.16);
+      g.shake(5);
+      g.flash = Math.max(g.flash, 0.12);
+      g.particles.burst('spark', cx, cy, 26, 260, 0.45, 1.6, [255, 245, 220], true, away[0], away[1], 2.6);
+      g.particles.burst('spark', cx, cy, 10, 90, 0.7, 1, [255, 200, 120], true);
+      audio.parry(cx, cy);
+      audio.stun(src.x, src.y);
+      g.noise(this.x, this.y, 160);
+      return -1;
+    }
+    // a block: the shield stops everything, a weapon only turns half of it
+    const through = sh ? 0 : this.weaponStats(g) === FISTS ? 0.75 : 0.5;
+    const stopped = hit.damage * (1 - through);
+    this.stamina -= stopped * (sh ? sh.cost : 1.1);
+    this.staminaDelay = 1;
+    this.guardKick = 1;
+    this.body!.impulse(-away[0] * hit.force * 6, -away[1] * hit.force * 6);
+    src.body?.impulse(away[0] * 2500, away[1] * 2500);
+    g.particles.burst('spark', cx, cy, sh ? 6 : 12, 150, 0.3, 1.3, [255, 225, 180], true, away[0], away[1], 1.8);
+    audio.block(cx, cy, !!sh);
+    g.shake(2.5);
+    g.hitstop(0.05);
+    if (this.stamina <= 0) {
+      // the guard breaks: arms numb, the rest of the blow lands
+      this.stamina = 0;
+      this.guarding = false;
+      this.frozen = 0.6;
+      audio.hit(this.x, this.y, 'metal', 1.2);
+      return 1;
+    }
+    if (through <= 0) { this.invuln = 0.2; return -1; }
+    return through;
+  }
+
   takeHit(hit: Hit, g: Game, _part?: HitPart) {
     if (this.invuln > 0 || this.fallT > 0) return;
     if (hit.kind === 'fire' && hasArtifact(g.profile, 'fireward')) return;
+    const share = this.meetBlow(hit, g);
+    if (share < 0) return;
     const armor = g.profile.equip.armor ? ITEMS[g.profile.equip.armor.id].armor! : null;
     const protect = hit.kind === 'fire' ? 0 : armor?.protect ?? 0;
-    const dmg = hit.damage * (1 - protect);
+    const dmg = hit.damage * share * (1 - protect);
     this.hp -= dmg;
-    this.body!.impulse(hit.dx * hit.force * 4, hit.dy * hit.force * 4);
+    this.body!.impulse(hit.dx * hit.force * 4 * share, hit.dy * hit.force * 4 * share);
     if (hit.kind !== 'fire') {
       this.invuln = 0.35;
-      this.hurtFlash = 1;
-      g.shake(4 + dmg * 0.2);
-      g.particles.burst('blood', this.x, this.y, 8, 90, 0.6, 1.6, [70, 10, 8], false, hit.dx, hit.dy, 1.6);
+      this.hurtFlash = share < 1 ? 0.5 : 1;
+      g.shake(share < 1 ? 2 : 4 + dmg * 0.2);
+      g.particles.burst('blood', this.x, this.y, share < 1 ? 4 : 8, 90, 0.6, 1.6, [70, 10, 8], false, hit.dx, hit.dy, 1.6);
       audio.hit(this.x, this.y, armor && armor.shape !== 'pad' ? 'metal' : 'flesh', 0.9);
       // interrupt
       if (this.phase === 'windup') { this.phase = 'recover'; this.phaseT = 0; }
@@ -484,14 +599,48 @@ export class Player extends Entity {
     ctx.strokeStyle = '#2b2620';
     ctx.stroke();
     ctx.restore();
-    // held light
+    // off-hand: a light, or a shield
     const it = g.profile.equip.light;
     if (it && fall <= 0) {
       const [hx, hy] = this.handPos();
-      ctx.fillStyle = '#1a140e';
-      if (ITEMS[it.id].light!.shape === 'lantern') { ctx.fillRect(hx - 3, hy - 3, 6, 6); }
-      else { ctx.save(); ctx.translate(hx, hy); ctx.rotate(a); ctx.fillRect(-6, -1.2, 9, 2.4); ctx.restore(); }
+      const sh = ITEMS[it.id].shield;
+      if (sh) this.drawShield(ctx, sh.shape, hx, hy, a);
+      else {
+        ctx.fillStyle = '#1a140e';
+        if (ITEMS[it.id].light?.shape === 'lantern') { ctx.fillRect(hx - 3, hy - 3, 6, 6); ctx.strokeStyle = '#3a3024'; ctx.strokeRect(hx - 3, hy - 3, 6, 6); }
+        else { ctx.save(); ctx.translate(hx, hy); ctx.rotate(a); ctx.fillRect(-6, -1.2, 9, 2.4); ctx.restore(); }
+      }
     }
+  }
+
+  /** The shield rides at the off-hand, and swings round in front when raised. */
+  private drawShield(ctx: CanvasRenderingContext2D, shape: 'buckler' | 'kite' | 'tower', hx: number, hy: number, a: number) {
+    const k = this.guard;
+    const kick = this.guardKick;
+    const fx = this.x + Math.cos(a) * (11 - kick * 3), fy = this.y + Math.sin(a) * (11 - kick * 3);
+    const x = hx + (fx - hx) * k, y = hy + (fy - hy) * k;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(a + (1 - k) * -0.6);
+    const wood = '#2a1f15', rim = '#4b443b', boss = '#57514a';
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = rim;
+    ctx.fillStyle = wood;
+    if (shape === 'buckler') {
+      ctx.beginPath(); ctx.ellipse(0, 0, 2.6, 6.5, 0, 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = boss; ctx.beginPath(); ctx.arc(0.6, 0, 1.6, 0, TAU); ctx.fill();
+    } else if (shape === 'kite') {
+      ctx.beginPath();
+      ctx.moveTo(-1.5, -7.5); ctx.quadraticCurveTo(3.2, -7, 3.2, 0); ctx.quadraticCurveTo(3.2, 7, -1.5, 9.5);
+      ctx.lineTo(-1.5, -7.5); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = '#3a332b'; ctx.lineWidth = 0.8;
+      ctx.beginPath(); ctx.moveTo(1.2, -5); ctx.lineTo(1.2, 6); ctx.stroke();
+    } else {
+      ctx.fillRect(-2, -12, 4.5, 24); ctx.strokeRect(-2, -12, 4.5, 24);
+      ctx.strokeStyle = '#3a332b'; ctx.lineWidth = 0.8;
+      for (const yy of [-6, 0, 6]) { ctx.beginPath(); ctx.moveTo(-2, yy); ctx.lineTo(2.5, yy); ctx.stroke(); }
+    }
+    ctx.restore();
   }
 
   private drawWeapon(ctx: CanvasRenderingContext2D, g: Game, w: WeaponStats) {
@@ -549,6 +698,27 @@ export class Player extends Entity {
   }
 
   drawEmissive(ctx: CanvasRenderingContext2D, g: Game) {
+    if (this.parryT > 0) {
+      // the turned blow: a ring of struck light and a four-pointed glint
+      const t = 1 - this.parryT / 0.55;
+      const r = 6 + easeOut(t) * 34;
+      ctx.strokeStyle = `rgba(255,245,225,${(1 - t) * 0.85})`;
+      ctx.lineWidth = 2.2 * (1 - t) + 0.4;
+      ctx.beginPath(); ctx.arc(this.parryX, this.parryY, r, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = `rgba(255,210,150,${(1 - t) * 0.5})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(this.parryX, this.parryY, r * 0.6, 0, TAU); ctx.stroke();
+      const gl = (1 - t) * 16 + 3;
+      ctx.fillStyle = `rgba(255,250,235,${(1 - t)})`;
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * TAU + t * 0.6;
+        const rr = i % 2 === 0 ? gl : gl * 0.16;
+        const px = this.parryX + Math.cos(ang) * rr, py = this.parryY + Math.sin(ang) * rr;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath(); ctx.fill();
+    }
     if (this.charge > 0.98 && this.phase === 'windup') {
       const [, , bx, by] = this.weaponLine(g);
       const a = 0.5 + 0.5 * Math.sin(g.time * 30);
@@ -559,7 +729,9 @@ export class Player extends Entity {
     const it = g.profile.equip.light;
     if (!it || (it.fuel ?? 0) <= 0 || this.fallT > 0) return;
     const [hx, hy] = this.handPos();
-    const shape = ITEMS[it.id].light!.shape;
+    const ldef = ITEMS[it.id].light;
+    if (!ldef) return;
+    const shape = ldef.shape;
     const dying = clamp((it.fuel ?? 0) / 25, 0.2, 1);
     if (shape === 'torch') drawFlame(ctx, hx + Math.cos(this.facing) * 3, hy + Math.sin(this.facing) * 3, 4.5 * dying, g.time, 7);
     else {

@@ -864,7 +864,7 @@ export class Gloam extends Monster {
       if (Math.random() < 0.5) g.particles.spawn('smoke', this.x + rand(-5, 5), this.y + rand(-5, 5), rand(-8, 8), rand(-8, 8), rand(0.8, 1.6), rand(2, 4), [8, 8, 10], false, 1, 8);
       return;
     }
-    if (this.frozen > 0) { this.brake(dt); return; }
+    if (this.frozen > 0 || this.stunned > 0) { this.brake(dt); return; }
     if (this.canSeePlayer(g)) {
       this.moveToward(g, p.x, p.y, this.baseSpeed, dt);
       const d = Math.hypot(p.x - this.x, p.y - this.y);

@@ -48,6 +48,10 @@ export abstract class Entity {
   interactRadius = 28;
   /** brief pale flash when struck */
   flashT = 0;
+  /** a brief displacement when struck, drawn only */
+  joltT = 0;
+  joltX = 0;
+  joltY = 0;
   protected _x = 0;
   protected _y = 0;
 

@@ -7,6 +7,7 @@ const canvas = document.getElementById('game') as HTMLCanvasElement;
 const game = new Game(canvas);
 game.ui = new UI(game);
 (window as unknown as { game: Game }).game = game;
+(window as unknown as { audio: typeof audio }).audio = audio;
 
 const title = document.getElementById('title')!;
 let started = false;

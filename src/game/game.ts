@@ -61,7 +61,7 @@ export class Game {
   private pickFx: { id: string; t: number }[] = [];
   private healPool = 0;
   revealT = 0;
-  private flash = 0;
+  flash = 0;
   private dpr = 1;
   private lastHint: Entity | null = null;
   private rng = new RNG(Date.now() & 0xffff);
@@ -206,7 +206,7 @@ export class Game {
     const d = ITEMS[it.id];
     const p = this.profile;
     const pl = this.player;
-    if (d.cat === 'weapon' || d.cat === 'armor' || d.cat === 'light' || d.cat === 'artifact') { this.equip(it); return; }
+    if (d.cat === 'weapon' || d.cat === 'armor' || d.cat === 'light' || d.cat === 'shield' || d.cat === 'artifact') { this.equip(it); return; }
     const consume = () => removeItem(p, it.id, 1);
     switch (d.effect) {
       case 'bandage': if (consume()) { this.healPool += 28; audio.noiseShuffle(pl.x, pl.y); } break;
@@ -215,7 +215,7 @@ export class Game {
       case 'flare': if (consume()) this.throwFlare(); break;
       case 'oil': {
         const l = p.equip.light;
-        if (l && ITEMS[l.id].light!.shape === 'lantern' && consume()) { l.fuel = ITEMS[l.id].light!.fuel; audio.noiseShuffle(pl.x, pl.y); }
+        if (l && ITEMS[l.id].light?.shape === 'lantern' && consume()) { l.fuel = ITEMS[l.id].light!.fuel; audio.noiseShuffle(pl.x, pl.y); }
         else this.player.throwFlask(this);
         break;
       }
@@ -261,7 +261,7 @@ export class Game {
           if (e.light && !(e instanceof Player)) e.light.enabled = false;
           this.particles.burst('smoke', e.x, e.y, 6, 15, 2, 3, [30, 30, 30]);
         }
-        { const l = p.equip.light; if (l && ITEMS[l.id].light!.shape === 'torch') l.fuel = 0; }
+        { const l = p.equip.light; if (l && ITEMS[l.id].light?.shape === 'torch') l.fuel = 0; }
         audio.whoosh();
         break;
     }
@@ -275,18 +275,32 @@ export class Game {
     this.noise(pl.x, pl.y, 200);
   }
 
+  /** which equipment slot an item can go in, if any (artifacts: either charm) */
+  slotsFor(it: Item): (keyof Equip)[] {
+    const d = ITEMS[it.id];
+    return d.cat === 'weapon' ? ['weapon'] : d.cat === 'armor' ? ['armor'] : d.cat === 'light' || d.cat === 'shield' ? ['light'] : d.cat === 'artifact' ? ['art1', 'art2'] : [];
+  }
+
   equip(it: Item) {
     const p = this.profile;
-    const d = ITEMS[it.id];
-    const slot: keyof Equip | null = d.cat === 'weapon' ? 'weapon' : d.cat === 'armor' ? 'armor' : d.cat === 'light' ? 'light' : d.cat === 'artifact' ? (!p.equip.art1 ? 'art1' : !p.equip.art2 ? 'art2' : 'art1') : null;
-    if (!slot) return;
-    const idx = p.inv.indexOf(it);
-    if (idx >= 0) p.inv.splice(idx, 1);
+    const slots = this.slotsFor(it);
+    if (!slots.length) return;
+    this.equipInto(it, slots.length > 1 ? (!p.equip.art1 ? 'art1' : !p.equip.art2 ? 'art2' : 'art1') : slots[0]);
+  }
+
+  /** put an item from the pack (or elsewhere) into a given slot; what was there goes back in the pack at its place */
+  equipInto(it: Item, slot: keyof Equip, from: Item[] = this.profile.inv): boolean {
+    const p = this.profile;
+    if (!this.slotsFor(it).includes(slot)) return false;
+    const idx = from.indexOf(it);
+    if (idx >= 0) from.splice(idx, 1);
     const old = p.equip[slot];
-    if (old) addItem(p.inv, old);
+    if (old) { if (idx >= 0 && from === p.inv) p.inv.splice(idx, 0, old); else addItem(p.inv, old); }
     p.equip[slot] = it;
-    audio.noiseShuffle(this.player.x, this.player.y);
+    if (slot === 'light') audio.stopLoop('ptorch');
+    audio.equipSound();
     this.ui?.refresh();
+    return true;
   }
 
   unequip(slot: keyof Equip) {
@@ -296,6 +310,7 @@ export class Game {
     p.equip[slot] = null;
     addItem(p.inv, it);
     if (slot === 'light') audio.stopLoop('ptorch');
+    audio.place();
     this.ui?.refresh();
   }
 
@@ -540,6 +555,15 @@ export class Game {
     audio.listenerX = p.x;
     audio.listenerY = p.y;
     audio.update(this.time);
+    // danger tightens the score: the nearest thing that knows where you are
+    let danger = 0;
+    for (const e of this.entities) {
+      if (!(e instanceof Monster) || e.dead) continue;
+      if (e.state !== 'hunt' && e.state !== 'attack' && e.state !== 'search') continue;
+      const d = Math.hypot(e.x - p.x, e.y - p.y);
+      danger = Math.max(danger, (1 - d / 650) * (e.state === 'search' ? 0.5 : 1));
+    }
+    audio.setTension(Math.max(0, danger));
 
     if (this.healPool > 0) { const h = Math.min(this.healPool, 7 * dt); this.healPool -= h; p.hp = Math.min(p.maxHp, p.hp + h); }
     if (this.pendingReturn > 0) { this.pendingReturn -= dt; if (this.pendingReturn <= 0 && !this.cutscene) this.escape(); }
@@ -549,6 +573,7 @@ export class Game {
     // input that isn't the player's body
     if (!this.cutscene) {
       if (this.input.pressed('tab') || this.input.pressed('i')) this.ui.toggleInventory();
+      if (this.input.pressed('n')) this.ui.toggleNotebook();
       if (this.input.pressed('e') && !this.input.uiCapture) this.tryInteract();
       if (this.input.pressed('g') && !this.input.uiCapture) this.useItemById('flare');
     }
@@ -557,6 +582,7 @@ export class Game {
       const e = this.entities[i];
       if (e.dead) continue;
       if (e.flashT > 0) e.flashT -= dt;
+      if (e.joltT > 0) e.joltT -= dt;
       // far-off sleepers dream cheaply
       if (e instanceof Monster && (e.state === 'idle' || e.state === 'wander') && Math.abs(e.x - p.x) + Math.abs(e.y - p.y) > 1300) continue;
       e.update(dt, this);
@@ -753,8 +779,11 @@ export class Game {
       ctx.beginPath(); ctx.ellipse(e.x + 1.5, e.y + 2.5, r * 1.05, r * 0.9, 0, 0, TAU); ctx.fill();
     }
     for (const e of vis) {
+      const jolt = e.joltT > 0 ? (e.joltT / 0.16) ** 2 : 0;
+      if (jolt) { ctx.save(); ctx.translate(e.joltX * jolt, e.joltY * jolt); }
       if (e.flashT > 0) { ctx.filter = 'invert(0.55)'; e.draw(ctx, this); ctx.filter = 'none'; }
       else e.draw(ctx, this);
+      if (jolt) ctx.restore();
     }
     this.particles.draw(ctx, false);
 
@@ -780,7 +809,19 @@ export class Game {
     pathPoly(ctx, this.losPoly);
     this.traceTops(ctx, this.losPoly, this.losTops);
     ctx.clip();
-    for (const e of vis) e.drawEmissive?.(ctx, this);
+    for (const e of vis) {
+      e.drawEmissive?.(ctx, this);
+      // dazed: a few slow motes circle what has been left open
+      if (e instanceof Monster && e.stunned > 0.3 && !e.dead) {
+        const k = Math.min(1, (e.stunned - 0.3) * 2);
+        for (let i = 0; i < 3; i++) {
+          const ang = this.time * 3.2 + (i / 3) * TAU;
+          const r = e.radius + 4;
+          ctx.fillStyle = `rgba(255,235,190,${0.55 * k})`;
+          ctx.beginPath(); ctx.arc(e.x + Math.cos(ang) * r, e.y + Math.sin(ang) * r * 0.5 - e.radius * 0.6, 1.3, 0, TAU); ctx.fill();
+        }
+      }
+    }
     for (const e of this.burning) if (!(e instanceof ItemDrop) && !e.light) drawFlame(ctx, e.x, e.y, 5 + e.fire!.size * 5, this.time, e.id);
     this.particles.draw(ctx, true);
     this.drawHint(ctx);
