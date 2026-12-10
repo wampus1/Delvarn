@@ -11,6 +11,7 @@ import { Particles } from '../render/particles';
 import { Entity, Fire } from '../entities/entity';
 import { Player } from '../entities/player';
 import { ItemDrop, FirePuddle, drawFlame } from '../entities/props';
+import { Flare } from '../entities/hazards';
 import { Monster, spawnMonster } from '../entities/monsters';
 import { Profile, loadProfile, saveProfile, addItem, removeItem, hasArtifact, Equip } from './profile';
 import { Item, ITEMS, rollLoot, drawIcon, makeItem } from './items';
@@ -209,6 +210,7 @@ export class Game {
       case 'bandage': if (consume()) { this.healPool += 28; audio.noiseShuffle(pl.x, pl.y); } break;
       case 'ration': if (consume()) { pl.hp = Math.min(pl.maxHp, pl.hp + 8); pl.stamina = pl.maxStamina; audio.pickup(); } break;
       case 'salts': if (consume()) { pl.stamina = pl.maxStamina; pl.staminaDelay = 0; audio.breath(1.5); } break;
+      case 'flare': if (consume()) this.throwFlare(); break;
       case 'oil': {
         const l = p.equip.light;
         if (l && ITEMS[l.id].light!.shape === 'lantern' && consume()) { l.fuel = ITEMS[l.id].light!.fuel; audio.noiseShuffle(pl.x, pl.y); }
@@ -248,7 +250,27 @@ export class Game {
       case 'heal':
         pl.hp = Math.min(pl.maxHp, pl.hp + 50);
         break;
+      case 'ash':
+        // every flame nearby forgets itself
+        for (const e of this.entities) {
+          if (!e.fire?.burning || Math.hypot(e.x - pl.x, e.y - pl.y) > 340) continue;
+          e.fire.burning = false;
+          e.fire.light = null;
+          if (e.light && !(e instanceof Player)) e.light.enabled = false;
+          this.particles.burst('smoke', e.x, e.y, 6, 15, 2, 3, [30, 30, 30]);
+        }
+        { const l = p.equip.light; if (l && ITEMS[l.id].light!.shape === 'torch') l.fuel = 0; }
+        audio.whoosh();
+        break;
     }
+  }
+
+  throwFlare() {
+    const pl = this.player;
+    const a = pl.facing;
+    this.add(new Flare(pl.x + Math.cos(a) * 10, pl.y + Math.sin(a) * 10, Math.cos(a) * 240 + pl.body!.vx, Math.sin(a) * 240 + pl.body!.vy));
+    audio.ignite(pl.x, pl.y);
+    this.noise(pl.x, pl.y, 200);
   }
 
   equip(it: Item) {
@@ -378,8 +400,23 @@ export class Game {
     if (e.body?.inWater) return;
     f.burning = true;
     f.heat = 0;
+    e.onIgnite?.(this);
     audio.ignite(e.x, e.y);
     this.noise(e.x, e.y, 160);
+  }
+
+  /** Change a tile at runtime and repaint it (floors that give way). */
+  setTile(tx: number, ty: number, t: T) {
+    this.map.set(tx, ty, t);
+    const c = this.mapCanvas?.getContext('2d');
+    if (!c) return;
+    if (t === T.Chasm) {
+      c.fillStyle = '#000';
+      c.fillRect(tx * TILE, ty * TILE, TILE, TILE);
+      c.fillStyle = 'rgba(40,36,32,0.6)';
+      c.fillRect(tx * TILE, ty * TILE, TILE, 2);
+    }
+    this.decalCtx?.clearRect(tx * TILE, ty * TILE, TILE, TILE);
   }
 
   // =============================================================== perception helpers
@@ -389,10 +426,10 @@ export class Game {
   }
 
   /** Is a world point lit by any active light that reaches it? */
-  lightAt(x: number, y: number): boolean {
+  lightAt(x: number, y: number, minInt = 0.1): boolean {
     for (const L of this.activeLights) {
       const r = (L._rad ?? L.radius) * 0.75;
-      if (L.intensity < 0.1) continue;
+      if (L.intensity < minInt) continue;
       if (Math.abs(L.x - x) > r || Math.abs(L.y - y) > r) continue;
       if (Math.hypot(L.x - x, L.y - y) < r && this.map.los(L.x, L.y, x, y)) return true;
     }
@@ -511,6 +548,7 @@ export class Game {
     if (!this.cutscene) {
       if (this.input.pressed('tab') || this.input.pressed('i')) this.ui.toggleInventory();
       if (this.input.pressed('e') && !this.input.uiCapture) this.tryInteract();
+      if (this.input.pressed('g') && !this.input.uiCapture) this.useItemById('flare');
     }
 
     for (let i = 0; i < this.entities.length; i++) {

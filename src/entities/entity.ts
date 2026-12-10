@@ -75,6 +75,7 @@ export abstract class Entity {
   }
   takeHit?(hit: Hit, g: Game, part: HitPart): void;
   onBurnOut?(g: Game): void;
+  onIgnite?(g: Game): void;
   onFall?(g: Game): void;
   onRemove?(g: Game): void;
 }

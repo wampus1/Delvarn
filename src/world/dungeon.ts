@@ -6,13 +6,15 @@ import {
   Crate, Barrel, Boulder, Chest, Brazier, Candles, Fungus, Web, Statue, Sarcophagus, Shelf, Altar, GlowPoint, RunicCircle, ItemDrop,
 } from '../entities/props';
 import { spawnMonster } from '../entities/monsters';
+import { Door, PressurePlate, WeakFloor, BloatPod, Dropper } from '../entities/hazards';
 import { Item, makeItem, ITEMS } from '../game/items';
 
 export type RoomKind =
   | 'landing' | 'runic' | 'crypt' | 'storage' | 'pillars' | 'flooded' | 'grotto' | 'nest' | 'chasm'
-  | 'shrine' | 'library' | 'collapsed' | 'forge' | 'burrow' | 'barracks' | 'gallery' | 'cavern' | 'stream';
+  | 'shrine' | 'library' | 'collapsed' | 'forge' | 'burrow' | 'barracks' | 'gallery' | 'cavern' | 'stream'
+  | 'trapped' | 'gloamden' | 'ossuary' | 'bloom';
 
-const CAVE_KINDS = new Set<RoomKind>(['landing', 'grotto', 'nest', 'collapsed', 'burrow', 'cavern', 'stream']);
+const CAVE_KINDS = new Set<RoomKind>(['landing', 'grotto', 'nest', 'collapsed', 'burrow', 'cavern', 'stream', 'gloamden', 'bloom']);
 
 export interface Room {
   x: number; y: number; w: number; h: number;
@@ -56,8 +58,8 @@ export function buildDungeon(depth: number, seed: number, rollLoot: (rich: boole
     if (d > fd) { fd = d; far = i; }
   }
   rooms[far].kind = 'runic';
-  const caveKinds: RoomKind[] = ['grotto', 'nest', 'collapsed', 'burrow', 'cavern', 'stream', 'chasm'];
-  const dungKinds: RoomKind[] = ['crypt', 'storage', 'pillars', 'flooded', 'chasm', 'shrine', 'library', 'forge', 'barracks', 'gallery'];
+  const caveKinds: RoomKind[] = ['grotto', 'nest', 'collapsed', 'burrow', 'cavern', 'stream', 'chasm', 'bloom', ...(depth >= 2 ? ['gloamden' as RoomKind] : [])];
+  const dungKinds: RoomKind[] = ['crypt', 'storage', 'pillars', 'flooded', 'chasm', 'shrine', 'library', 'forge', 'barracks', 'gallery', 'trapped', 'ossuary'];
   const used = new Map<RoomKind, number>();
   for (let i = 1; i < rooms.length; i++) {
     if (i === far) continue;
@@ -67,6 +69,7 @@ export function buildDungeon(depth: number, seed: number, rollLoot: (rich: boole
     let k: RoomKind = rng.pick(pool);
     for (let t = 0; t < 4 && (used.get(k) ?? 0) > 0; t++) k = rng.pick(pool);
     if (k === 'shrine' && (used.get('shrine') ?? 0) > 0) k = 'storage';
+    if (k === 'gloamden' && (used.get('gloamden') ?? 0) > 0) k = 'cavern';
     if (k === 'chasm' && (used.get('chasm') ?? 0) > 1) k = r.cave ? 'cavern' : 'pillars';
     used.set(k, (used.get(k) ?? 0) + 1);
     r.kind = k;
@@ -137,7 +140,7 @@ export function buildDungeon(depth: number, seed: number, rollLoot: (rich: boole
   const landing = rooms[0];
   const monsterBudget = (r: Room) => (r.kind === 'landing' ? 0 : Math.hypot(r.cx - landing.cx, r.cy - landing.cy) < 14 ? 0 : rng.int(0, 1) + (depth >= 2 ? rng.int(0, 1) : 0) + (depth >= 4 ? 1 : 0));
   const spawn = (kind: string, r: Room) => { const s = spot(r, 2, 2); if (s) ents.push(spawnMonster(kind, s[0], s[1], depth)); };
-  const randomMonster = () => rng.weighted<string>([['crawler', 50], ['worm', 25], ['hollow', depth >= 2 ? 30 : 8]]);
+  const randomMonster = () => rng.weighted<string>([['crawler', 50], ['worm', 25], ['hollow', depth >= 2 ? 30 : 8], ['gloam', depth >= 3 ? 14 : 0]]);
 
   for (const r of rooms) {
     const cx = px(r.cx), cy = px(r.cy);
@@ -266,6 +269,40 @@ export function buildDungeon(depth: number, seed: number, rollLoot: (rich: boole
         if (rng.chance(0.4)) { const s = spot(r, 1); if (s) ents.push(new Fungus(s[0], s[1])); }
         break;
       }
+      case 'trapped': {
+        // the chest is real. so is everything between you and it
+        const back = spot(r, 1, 2);
+        if (back) ents.push(new Chest(back[0], back[1], true));
+        for (let i = 0; i < rng.int(6, 11); i++) { const s = spot(r, 1, 1.1); if (s) ents.push(new PressurePlate(s[0], s[1])); }
+        for (let i = 0; i < 4; i++) { const s = spot(r, 1, 0.5); if (s) decor.push({ x: s[0], y: s[1], kind: 'bones' }); }
+        break;
+      }
+      case 'gloamden': {
+        // nothing burns here. nothing has, for a long time
+        for (let i = 0; i < rng.int(2, 3 + Math.min(2, depth - 2)); i++) spawn('gloam', r);
+        { const s = spot(r, 2); if (s) ents.push(new ItemDrop(s[0], s[1], makeItem('gem', rng.int(1, 3)))); }
+        for (let i = 0; i < 5; i++) { const s = spot(r, 1, 0.5); if (s) decor.push({ x: s[0], y: s[1], kind: 'scratch' }); }
+        break;
+      }
+      case 'ossuary': {
+        // a prize on a floor that should not hold it
+        occupied.push([r.cx, r.cy]);
+        ents.push(new Chest(cx, cy, true));
+        for (let y = r.cy - 2; y <= r.cy + 2; y++)
+          for (let x = r.cx - 2; x <= r.cx + 2; x++) {
+            if (x === r.cx && y === r.cy) continue;
+            if (map.get(x, y) === T.Floor && rng.chance(0.5)) { ents.push(new WeakFloor(x, y)); occupied.push([x, y]); }
+          }
+        for (let i = 0; i < 8; i++) { const s = spot(r, 1, 0.5); if (s) decor.push({ x: s[0], y: s[1], kind: 'bones' }); }
+        { const s = spot(r, 1); if (s) ents.push(new Candles(s[0], s[1])); }
+        break;
+      }
+      case 'bloom': {
+        for (let i = 0; i < rng.int(4, 8); i++) { const s = spot(r, 1, 1.6); if (s) ents.push(new BloatPod(s[0], s[1])); }
+        for (let i = 0; i < rng.int(1, 3); i++) { const s = spot(r, 1, 2); if (s) ents.push(new Fungus(s[0], s[1])); }
+        for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (map.get(x, y) === T.Dirt && rng.chance(0.4)) map.set(x, y, T.Moss);
+        break;
+      }
       case 'stream': {
         let sx = r.x + 1, sy = r.cy;
         for (let i = 0; i < r.w * 2; i++) {
@@ -284,11 +321,34 @@ export function buildDungeon(depth: number, seed: number, rollLoot: (rich: boole
       const nb = monsterBudget(r);
       for (let i = 0; i < nb; i++) spawn(randomMonster(), r);
     }
+    // something waits above
+    if (r.kind !== 'landing' && r.kind !== 'runic' && rng.chance(Math.min(0.35, 0.08 + depth * 0.06))) { const s = spot(r, 1, 1.5); if (s) ents.push(new Dropper(s[0], s[1], depth)); }
+    // a weak patch of floor, here and there
+    if (!r.cave && r.kind !== 'landing' && rng.chance(0.15)) { const s = spot(r, 1, 1); if (s) ents.push(new WeakFloor(Math.floor(s[0] / TILE), Math.floor(s[1] / TILE))); }
     // scattered things; light is rare
     if (r.kind !== 'landing' && rng.chance(0.12)) { const s = spot(r, 1); if (s) ents.push(new ItemDrop(s[0], s[1], makeItem('torch'))); }
     if (rng.chance(0.18)) { const s = spot(r, 1); if (s) ents.push(new ItemDrop(s[0], s[1], rollLoot(false))); }
     if (rng.chance(0.15) && r.kind !== 'runic') { const s = spot(r, 1); if (s) ents.push(new Chest(s[0], s[1], rng.chance(0.2))); }
     for (let i = 0; i < 2; i++) { const s = spot(r, 1, 0.3); if (s && rng.chance(0.5)) decor.push({ x: s[0], y: s[1], kind: rng.pick(['crack', 'stain', 'scratch'] as const) }); }
+  }
+
+  // ------------------------------------------------ doors at the mouths of built rooms
+  const doorAt = new Set<number>();
+  for (const r of rooms) {
+    if (r.cave || r.kind === 'landing') continue;
+    const tryDoor = (x: number, y: number, vertical: boolean) => {
+      if (map.get(x, y) !== T.Floor || doorAt.has(y * MAP + x)) return;
+      const sideA = vertical ? map.get(x, y - 1) : map.get(x - 1, y);
+      const sideB = vertical ? map.get(x, y + 1) : map.get(x + 1, y);
+      if (sideA !== T.Wall || sideB !== T.Wall) return;
+      if (!free(x, y, 1)) return;
+      if (!rng.chance(0.45)) return;
+      doorAt.add(y * MAP + x);
+      occupied.push([x, y]);
+      ents.push(new Door(px(x), px(y), vertical));
+    };
+    for (let x = r.x; x < r.x + r.w; x++) { tryDoor(x, r.y - 1, false); tryDoor(x, r.y + r.h, false); }
+    for (let y = r.y; y < r.y + r.h; y++) { tryDoor(r.x - 1, y, true); tryDoor(r.x + r.w, y, true); }
   }
 
   // ------------------------------------------------ prune unreachable pockets

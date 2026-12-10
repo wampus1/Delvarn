@@ -13,7 +13,7 @@ export interface WeaponStats {
   recover: number;
   stamina: number;
   force: number;
-  shape: 'sword' | 'axe' | 'mace' | 'spear' | 'dagger' | 'cleaver' | 'crossbow' | 'cudgel';
+  shape: 'sword' | 'axe' | 'mace' | 'spear' | 'dagger' | 'cleaver' | 'crossbow' | 'cudgel' | 'sickle' | 'hammer';
 }
 
 export interface ItemDef {
@@ -51,6 +51,11 @@ const D: ItemDef[] = [
   { id: 'crossbow', name: 'Wound Crossbow', cat: 'weapon', desc: 'Cranked tight. It hums when you breathe near it.', value: 140, weight: 5,
     weapon: { kind: 'ranged', reach: 600, arc: 0, damage: 28, windup: 0.45, swing: 0.05, recover: 1.1, stamina: 6, force: 260, shape: 'crossbow' } },
 
+  { id: 'sickle', name: 'Reaper\'s Sickle', cat: 'weapon', desc: 'Made for cutting stalks. It has found other stalks.', value: 45, weight: 1.5,
+    weapon: { kind: 'slash', reach: 24, arc: 1.7, damage: 9, windup: 0.1, swing: 0.1, recover: 0.2, stamina: 9, force: 80, shape: 'sickle' } },
+  { id: 'warhammer', name: 'Gatewarden\'s Maul', cat: 'weapon', desc: 'It was made to knock on doors that would not open.', value: 160, weight: 9, minDepth: 2,
+    weapon: { kind: 'blunt', reach: 34, arc: 1.4, damage: 34, windup: 0.6, swing: 0.2, recover: 0.7, stamina: 34, force: 760, shape: 'hammer' } },
+
   // --- armor
   { id: 'jerkin', name: 'Padded Jerkin', cat: 'armor', desc: 'Stitched over old stains.', value: 30, weight: 3, armor: { protect: 0.15, slow: 0.02, shape: 'pad' } },
   { id: 'chain', name: 'Chain Shirt', cat: 'armor', desc: 'Some rings are newer than others.', value: 120, weight: 8, armor: { protect: 0.32, slow: 0.08, shape: 'chain' } },
@@ -73,17 +78,22 @@ const D: ItemDef[] = [
   { id: 'hollow_bell', name: 'Clapperless Bell', cat: 'artifact', desc: 'Silent. Your footsteps feel silent too.', value: 240, weight: 0.4, effect: 'quiet', minDepth: 2 },
   { id: 'ember_seed', name: 'Ember Seed', cat: 'artifact', desc: 'A coal that refuses to finish.', value: 200, weight: 0.2, effect: 'fireward', minDepth: 2 },
 
+  { id: 'pale_thread', name: 'Pale Thread', cat: 'artifact', desc: 'Tied round the wrist, it tugs you aside.', value: 190, weight: 0, effect: 'nimble', minDepth: 1 },
+  { id: 'moth_wing', name: 'Moth Wing', cat: 'artifact', desc: 'Dust from it settles on your flame and the flame grows.', value: 170, weight: 0, effect: 'moth', minDepth: 1 },
+
   // --- scrolls (true names hidden until read)
   { id: 'scroll_kindle', name: 'Scroll of Kindling', cat: 'scroll', desc: 'The ink is still wet with heat.', value: 40, weight: 0.1, effect: 'kindle' },
   { id: 'scroll_return', name: 'Scroll of Return', cat: 'scroll', desc: 'It wants to go home. So do you.', value: 120, weight: 0.1, effect: 'return', minDepth: 1 },
   { id: 'scroll_sight', name: 'Scroll of Far Sight', cat: 'scroll', desc: 'The words describe a place you have not been. Yet.', value: 50, weight: 0.1, effect: 'map' },
   { id: 'scroll_still', name: 'Scroll of Stillness', cat: 'scroll', desc: 'Read it quietly.', value: 60, weight: 0.1, effect: 'still' },
+  { id: 'scroll_ash', name: 'Scroll of Ash', cat: 'scroll', desc: 'Every flame near you will forget itself. Including yours.', value: 35, weight: 0.1, effect: 'ash' },
   { id: 'scroll_mend', name: 'Scroll of Mending', cat: 'scroll', desc: 'It smells of clean linen.', value: 45, weight: 0.1, effect: 'heal' },
 
   // --- consumables
   { id: 'bandage', name: 'Linen Bandage', cat: 'consumable', desc: 'Boiled, mostly.', value: 8, weight: 0.2, stack: true, effect: 'bandage' },
   { id: 'ration', name: 'Hard Ration', cat: 'consumable', desc: 'Bread, salt, something else.', value: 5, weight: 0.3, stack: true, effect: 'ration' },
   { id: 'oil', name: 'Oil Flask', cat: 'consumable', desc: 'Thrown, it remembers how to burn.', value: 14, weight: 0.5, stack: true, effect: 'oil' },
+  { id: 'flare', name: 'Red Flare', cat: 'consumable', desc: 'Struck, it burns red and fierce and long, and sets nothing else alight.', value: 18, weight: 0.3, stack: true, effect: 'flare' },
   { id: 'salts', name: 'Bitter Salts', cat: 'consumable', desc: 'Your lungs will thank you later.', value: 12, weight: 0.1, stack: true, effect: 'salts' },
 
   // --- quest loot
@@ -95,6 +105,7 @@ const D: ItemDef[] = [
   { id: 'crawler_leg', name: 'Crawler Leg', cat: 'trophy', desc: 'It still tries to walk, sometimes.', value: 7, weight: 0.4, stack: true },
   { id: 'hollow_arm', name: 'Hollow Arm', cat: 'trophy', desc: 'Lighter than an arm should be.', value: 14, weight: 0.8, stack: true },
   { id: 'worm_flesh', name: 'Worm Segment', cat: 'trophy', desc: 'Rubbery. Ringed. Cold.', value: 5, weight: 0.5, stack: true },
+  { id: 'gloam_dust', name: 'Gloam Dust', cat: 'trophy', desc: 'Darker than it should be in your palm.', value: 22, weight: 0, stack: true },
   { id: 'gem', name: 'Dull Gem', cat: 'trophy', desc: 'It shines only in the dark.', value: 35, weight: 0.1, stack: true },
   { id: 'idol', name: 'Small Idol', cat: 'trophy', desc: 'Its face has been worn smooth by thumbs.', value: 60, weight: 1 },
 ];
@@ -188,6 +199,8 @@ export function drawIcon(ctx: CanvasRenderingContext2D, id: string, s: number) {
       case 'cudgel': line([0, 13, 0, -6], 3); circ(0, -9, 5); circ(3, -4, 2); break;
       case 'mace': line([0, 13, 0, -5], 2.5); circ(0, -9, 4); for (let i = 0; i < 6; i++) { const an = (i / 6) * Math.PI * 2; line([0, -9, Math.cos(an) * 7, -9 + Math.sin(an) * 7], 2); } break;
       case 'spear': line([0, 15, 0, -10], 2); ctx.beginPath(); ctx.moveTo(0, -16); ctx.lineTo(3, -9); ctx.lineTo(-3, -9); ctx.fill(); line([-4, -7, 4, -7], 1.5); break;
+      case 'sickle': line([0, 13, 0, 2], 2.5); ctx.beginPath(); ctx.arc(5, -4, 8, Math.PI * 0.95, Math.PI * 2.1); ctx.lineWidth = 2.5; ctx.stroke(); break;
+      case 'hammer': line([0, 14, 0, -6], 3); ctx.fillRect(-8, -13, 16, 8); break;
       case 'crossbow': ctx.rotate(Math.PI / 4); line([0, 12, 0, -10], 3); ctx.beginPath(); ctx.arc(0, 2, 12, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke(); ctx.strokeStyle = dim; line([-10, -4, 10, -4], 1); break;
     }
   } else if (a) {
@@ -209,6 +222,7 @@ export function drawIcon(ctx: CanvasRenderingContext2D, id: string, s: number) {
       case 'consumable':
         if (d.effect === 'bandage') { ctx.fillRect(-10, -4, 20, 8); ctx.fillStyle = '#7a3030'; ctx.fillRect(-2, -4, 4, 8); }
         else if (d.effect === 'oil') { ctx.beginPath(); ctx.moveTo(-3, -12); ctx.lineTo(3, -12); ctx.lineTo(3, -6); ctx.lineTo(8, 0); ctx.lineTo(8, 12); ctx.lineTo(-8, 12); ctx.lineTo(-8, 0); ctx.lineTo(-3, -6); ctx.fill(); }
+        else if (d.effect === 'flare') { ctx.fillStyle = '#8a3a2a'; ctx.fillRect(-3, -12, 6, 22); ctx.fillStyle = '#e0a080'; ctx.fillRect(-3, -14, 6, 3); }
         else if (d.effect === 'salts') { ctx.fillRect(-5, -8, 10, 16); ctx.fillStyle = '#2a2622'; ctx.fillRect(-5, -8, 10, 4); }
         else { ctx.beginPath(); ctx.ellipse(0, 0, 11, 7, 0.3, 0, Math.PI * 2); ctx.fill(); }
         break;
@@ -217,6 +231,8 @@ export function drawIcon(ctx: CanvasRenderingContext2D, id: string, s: number) {
         if (d.effect === 'sight') { ctx.beginPath(); ctx.ellipse(0, 0, 12, 7, 0, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#1a1a1a'; circ(0, 0, 4); }
         else if (d.effect === 'regen') { ctx.beginPath(); ctx.moveTo(0, 12); ctx.bezierCurveTo(-16, 0, -8, -14, 0, -5); ctx.bezierCurveTo(8, -14, 16, 0, 0, 12); ctx.fill(); }
         else if (d.effect === 'quiet') { ctx.beginPath(); ctx.moveTo(-9, 8); ctx.quadraticCurveTo(-9, -12, 0, -12); ctx.quadraticCurveTo(9, -12, 9, 8); ctx.closePath(); ctx.fill(); }
+        else if (d.effect === 'nimble') { ctx.strokeStyle = '#d8d4c8'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-12, 8); ctx.bezierCurveTo(-4, -16, 4, 16, 12, -8); ctx.stroke(); }
+        else if (d.effect === 'moth') { ctx.beginPath(); ctx.ellipse(-6, 0, 7, 10, -0.4, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.ellipse(6, 0, 7, 10, 0.4, 0, Math.PI * 2); ctx.fill(); }
         else if (d.effect === 'fireward') { ctx.fillStyle = '#c0603a'; circ(0, 0, 7); }
         else { ctx.beginPath(); ctx.moveTo(0, -12); ctx.lineTo(8, 0); ctx.lineTo(0, 12); ctx.lineTo(-8, 0); ctx.fill(); }
         break;
@@ -230,6 +246,7 @@ export function drawIcon(ctx: CanvasRenderingContext2D, id: string, s: number) {
         if (d.id === 'crawler_leg') line([-12, 10, -2, -4, 12, -10], 2.5);
         else if (d.id === 'hollow_arm') line([-12, 12, 0, 0, 6, -12, 10, -14], 3);
         else if (d.id === 'worm_flesh') { for (let i = -2; i <= 2; i++) circ(i * 5, Math.sin(i) * 3, 5); }
+        else if (d.id === 'gloam_dust') { ctx.fillStyle = '#1a1a22'; circ(0, 3, 9); ctx.fillStyle = '#5a5a70'; circ(-3, 0, 1.5); circ(3, 0, 1.5); }
         else if (d.id === 'gem') { ctx.fillStyle = '#7a8fb0'; ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(9, -2); ctx.lineTo(0, 11); ctx.lineTo(-9, -2); ctx.fill(); }
         else { circ(0, -6, 5); ctx.fillRect(-6, -2, 12, 14); }
         break;

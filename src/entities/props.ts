@@ -246,8 +246,8 @@ export class Shelf extends Entity {
     this.searched = true;
     audio.noiseShuffle(this.x, this.y);
     if (Math.random() < 0.55) {
-      const ids = ['scroll_kindle', 'scroll_sight', 'scroll_still', 'scroll_mend', 'scroll_return'];
-      const id = ids[Math.floor(Math.random() * (g.depth >= 2 ? 5 : 4))];
+      const ids = ['scroll_kindle', 'scroll_sight', 'scroll_still', 'scroll_mend', 'scroll_ash', 'scroll_return'];
+      const id = ids[Math.floor(Math.random() * (g.depth >= 2 ? 6 : 5))];
       g.dropItem(makeItem(id), this.x, this.y, (g.player.x - this.x) * 1.5, (g.player.y - this.y) * 1.5);
     } else g.particles.burst('dust', this.x, this.y, 12, 30, 1.5, 2, [90, 85, 75]);
   }

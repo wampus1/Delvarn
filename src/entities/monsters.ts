@@ -5,7 +5,9 @@ import { audio } from '../core/audio';
 import { TAU, rand, clamp, angleDiff, distToSegment2, turnToward, lerp } from '../core/math';
 import { findPath, clearWalk } from '../world/path';
 import { Debris, SIL } from './props';
+import { Door } from './hazards';
 import { TILE } from '../world/tilemap';
+import { makeItem } from '../game/items';
 
 type State = 'idle' | 'wander' | 'hunt' | 'search' | 'attack' | 'wary' | 'flee';
 
@@ -733,6 +735,8 @@ export class Hollow extends Monster {
       if (this.state !== 'hunt') { this.state = 'hunt'; this.stateT = 0; }
     } else if (this.canSeePlayer(g)) { this.tx = p.x; this.ty = p.y; this.state = 'hunt'; }
     if (this.state === 'hunt') {
+      // it knows how doors work. it remembers that much
+      for (const e of g.entities) if (e instanceof Door && !e.open && Math.hypot(e.x - this.x, e.y - this.y) < 26) e.setOpen(g, true);
       const arrived = this.moveToward(g, this.tx, this.ty, speed, dt);
       if (dp < 30 && this.attackCd <= 0) {
         this.swingT = 0; this.hitDone = false;
@@ -825,7 +829,90 @@ export class Hollow extends Monster {
   }
 }
 
+// ======================================================================= Gloam
+/** It is made of the dark between lights. Light unmakes it. It moves only where nothing shines. */
+export class Gloam extends Monster {
+  baseSpeed = 125;
+  lit = false;
+  wisp = rand(0, 10);
+  touchCd = 0;
+  constructor(x: number, y: number, depth: number) {
+    super();
+    this.body = new Body(x, y, 'circle', 8, 20);
+    this.body.drag = 0;
+    this.body.owner = this;
+    this.hp = this.maxHp = 26 + depth * 4;
+    this.blood = [12, 12, 16];
+    this.accel = 5;
+    this.hearing = 1;
+  }
+  canSeePlayer(g: Game): boolean {
+    const p = g.player;
+    return Math.hypot(p.x - this.x, p.y - this.y) < 420;
+  }
+  update(dt: number, g: Game) {
+    this.baseUpdate(dt, g);
+    if (this.dead) return;
+    const p = g.player;
+    this.wisp += dt;
+    this.touchCd -= dt;
+    this.lit = g.lightAt(this.x, this.y, 0.3);
+    if (this.lit) {
+      // it cannot move while seen by light, and it comes apart
+      this.brake(dt * 3);
+      this.hp -= dt * 7;
+      if (Math.random() < 0.5) g.particles.spawn('smoke', this.x + rand(-5, 5), this.y + rand(-5, 5), rand(-8, 8), rand(-8, 8), rand(0.8, 1.6), rand(2, 4), [8, 8, 10], false, 1, 8);
+      return;
+    }
+    if (this.frozen > 0) { this.brake(dt); return; }
+    if (this.canSeePlayer(g)) {
+      this.moveToward(g, p.x, p.y, this.baseSpeed, dt);
+      const d = Math.hypot(p.x - this.x, p.y - this.y);
+      if (d < 20 && this.touchCd <= 0) {
+        this.touchCd = 0.9;
+        p.takeHit({ damage: 7, kind: 'bite', x: p.x, y: p.y, dx: (p.x - this.x) / (d || 1), dy: (p.y - this.y) / (d || 1), force: 20, source: this }, g);
+        // it drinks the flame
+        const l = g.profile.equip.light;
+        if (l && l.fuel !== undefined) l.fuel = Math.max(0, l.fuel - 10);
+        audio.breath(1);
+      }
+    } else this.wander(g, dt, this.baseSpeed);
+  }
+  takeHit(hit: Hit, g: Game) {
+    this.hp -= hit.damage * (hit.kind === 'fire' ? 2.5 : 0.6);
+    this.body!.impulse(hit.dx * hit.force * this.body!.mass * 0.04, hit.dy * hit.force * this.body!.mass * 0.04);
+    g.particles.burst('smoke', hit.x, hit.y, 6, 30, 1.2, 3, [8, 8, 10]);
+    audio.noiseShuffle(this.x, this.y);
+  }
+  die(g: Game) {
+    this.dead = true;
+    audio.groan();
+    g.particles.burst('smoke', this.x, this.y, 20, 40, 2, 4, [10, 10, 12]);
+    g.dropItem(makeItem('gloam_dust'), this.x, this.y, 0, 0);
+  }
+  draw(ctx: CanvasRenderingContext2D) {
+    ctx.fillStyle = 'rgba(4,4,6,0.85)';
+    for (let i = 0; i < 6; i++) {
+      const a = this.wisp * (0.8 + i * 0.2) + i;
+      ctx.beginPath();
+      ctx.arc(this.x + Math.cos(a) * 3.5, this.y + Math.sin(a * 1.3) * 3.5, 5 + Math.sin(a * 2) * 1.5, 0, TAU);
+      ctx.fill();
+    }
+  }
+  drawEmissive(ctx: CanvasRenderingContext2D) {
+    if (this.lit) return;
+    const a = Math.atan2(this.body!.vy, this.body!.vx);
+    ctx.fillStyle = 'rgba(235,235,255,0.85)';
+    for (const sd of [-1, 1]) {
+      ctx.beginPath();
+      ctx.arc(this.x + Math.cos(a) * 3 + Math.cos(a + Math.PI / 2) * sd * 2.4, this.y + Math.sin(a) * 3 + Math.sin(a + Math.PI / 2) * sd * 2.4, 0.9, 0, TAU);
+      ctx.fill();
+    }
+  }
+}
+
 export function spawnMonster(kind: string, x: number, y: number, depth: number): Monster {
+  if (kind === 'gloam') return new Gloam(x, y, depth);
   if (kind === 'worm') return new Worm(x, y, depth);
   if (kind === 'hollow') return new Hollow(x, y, depth);
   return new Crawler(x, y, depth);

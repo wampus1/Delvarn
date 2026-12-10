@@ -197,7 +197,7 @@ export class Player extends Entity {
       const f = it.fuel ?? 0;
       const dying = clamp(f / 25, 0, 1);
       L.enabled = true;
-      L.radius = d.radius * (0.45 + 0.55 * dying);
+      L.radius = d.radius * (0.45 + 0.55 * dying) * (hasArtifact(prof, 'moth') ? 1.25 : 1);
       L.r = d.color[0]; L.g = d.color[1]; L.b = d.color[2];
       L.intensity = 0.95 * (0.6 + 0.4 * dying);
       L.flicker = d.shape === 'torch' ? 0.45 + (1 - dying) * 0.5 : 0.12 + (1 - dying) * 0.6;
@@ -530,6 +530,13 @@ export class Player extends Entity {
         ctx.fillStyle = '#1e170f'; ctx.fillRect(-10, -1.1, len + 10, 2.2);
         ctx.fillStyle = metal; ctx.beginPath(); ctx.moveTo(len + 8, 0); ctx.lineTo(len, -3); ctx.lineTo(len, 3); ctx.fill(); ctx.stroke();
         ctx.fillRect(len - 3, -4, 1.5, 8); break;
+      case 'sickle':
+        ctx.fillStyle = '#1e170f'; ctx.fillRect(0, -1.2, len * 0.55, 2.4);
+        ctx.strokeStyle = metal; ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.arc(len * 0.55 + 4, -4, 7, Math.PI * 0.55, Math.PI * 1.9, true); ctx.stroke(); break;
+      case 'hammer':
+        ctx.fillStyle = '#1e170f'; ctx.fillRect(-4, -1.4, len, 2.8);
+        ctx.fillStyle = metal; ctx.fillRect(len - 6, -7, 9, 14); ctx.strokeRect(len - 6, -7, 9, 14); break;
       case 'crossbow':
         ctx.fillStyle = '#1e170f'; ctx.fillRect(-4, -1.5, len, 3);
         ctx.strokeStyle = '#2d2b28'; ctx.lineWidth = 2;

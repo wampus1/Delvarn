@@ -37,7 +37,7 @@ export const NPCS: Record<string, NpcDef> = {
       'You keep coming back. That\'s more than most.',
       'Your eyes have gone a little dark at the edges. It happens.',
     ],
-    shop: { sells: ['torch', 'bandage', 'ration', 'oil', 'salts', 'bolts', 'lantern'], buys: ['consumable', 'light', 'trophy', 'ammo', 'quest'] },
+    shop: { sells: ['torch', 'bandage', 'ration', 'oil', 'flare', 'salts', 'bolts', 'lantern'], buys: ['consumable', 'light', 'trophy', 'ammo', 'quest'] },
   },
   brann: {
     id: 'brann',
@@ -51,7 +51,7 @@ export const NPCS: Record<string, NpcDef> = {
     late: [
       'Steel comes back from down there colder than it went.',
     ],
-    shop: { sells: ['dagger', 'shortsword', 'hatchet', 'cudgel', 'spear', 'mace', 'crossbow', 'jerkin', 'chain'], buys: ['weapon', 'armor', 'trophy'] },
+    shop: { sells: ['dagger', 'sickle', 'shortsword', 'hatchet', 'cudgel', 'spear', 'mace', 'crossbow', 'jerkin', 'chain'], buys: ['weapon', 'armor', 'trophy'] },
   },
   ilse: {
     id: 'ilse',
@@ -65,7 +65,7 @@ export const NPCS: Record<string, NpcDef> = {
     late: [
       'You have been deeper than my brother. He wrote very small, near the end.',
     ],
-    shop: { sells: ['scroll_mend', 'scroll_sight', 'scroll_kindle'], buys: ['scroll', 'artifact', 'trophy'] },
+    shop: { sells: ['scroll_mend', 'scroll_sight', 'scroll_kindle', 'scroll_ash'], buys: ['scroll', 'artifact', 'trophy'] },
   },
   wanderer: {
     id: 'wanderer',
@@ -89,6 +89,8 @@ export const NPCS: Record<string, NpcDef> = {
       'The statues downstairs play a game. You can only win it by looking.',
       'Spiders hate the fire. Worms don\'t care. The tall ones love it.',
       'If you cut a worm it doesn\'t die. It just gets more.',
+      'Some floors downstairs are tired. You can hear them complain.',
+      'The dark things only move when nobody is shining at them.',
     ],
     late: [
       'Did you see my dad down there? He has a lantern.',
@@ -131,5 +133,12 @@ export const QUESTS: QuestDef[] = [
     remember: '“A bell that rang underwater.” — the one at the edge',
     need: { id: 'drowned_bell', qty: 1 }, reward: { items: [['eye_ossen', 1], ['scroll_return', 2]] },
     thanks: 'Ah. Listen. …No, you can\'t hear it yet.',
+  },
+  {
+    id: 'dust', giver: 'pim',
+    ask: 'There are dark things that hate the light. If you catch some of them in your hand, can I have it? Two handfuls. I\'ll give you my thread.',
+    remember: '“Two handfuls of the dark that hates the light.” — Pim',
+    need: { id: 'gloam_dust', qty: 2 }, reward: { items: [['pale_thread', 1], ['flare', 2]] },
+    thanks: 'It\'s so cold! Here. Tie it round your wrist and you\'ll be quick.',
   },
 ];

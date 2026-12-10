@@ -322,7 +322,7 @@ export class UI {
     const keys = h('div', 'keyhelp');
     keys.innerHTML = [
       ['wasd', 'walk'], ['shift', 'run'], ['ctrl', 'creep'], ['space', 'dodge · shove when still'],
-      ['left mouse', 'strike · hold to gather'], ['right mouse', 'throw your light'], ['e', 'touch'], ['f', 'oil'], ['q', 'bandage'], ['tab', 'what you carry'],
+      ['left mouse', 'strike · hold to gather'], ['right mouse', 'throw your light'], ['e', 'touch'], ['f', 'oil'], ['g', 'flare'], ['q', 'bandage'], ['tab', 'what you carry'],
     ].map(([k, v]) => `<div><span>${k}</span>${v}</div>`).join('');
     wrap.appendChild(keys);
   }
