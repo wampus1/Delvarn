@@ -1,4 +1,4 @@
-import { TileMap, TILE, isSolidTile, T } from '../world/tilemap';
+import { TileMap, TILE, isSolidTile, T, CHAMFER_TRI } from '../world/tilemap';
 import type { Entity } from '../entities/entity';
 
 export type Shape = 'circle' | 'box';
@@ -97,6 +97,11 @@ export class Physics {
         if (!isSolidTile(t)) continue;
         if (t === T.Fence && !b.hitsFences) continue;
         const rx = tx * TILE, ry = ty * TILE;
+        const sh = map.shapeAt(tx, ty);
+        if (sh && b.shape === 'circle') {
+          this.circleTri(b, rx, ry, CHAMFER_TRI[sh]);
+          continue;
+        }
         if (b.shape === 'circle') {
           const cx = Math.max(rx, Math.min(b.x, rx + TILE));
           const cy = Math.max(ry, Math.min(b.y, ry + TILE));
@@ -134,6 +139,43 @@ export class Physics {
           }
         }
       }
+  }
+
+  /** Circle against a solid triangle (unit coords scaled to the tile). */
+  private circleTri(b: Body, rx: number, ry: number, tri: number[]) {
+    const px: number[] = [], py: number[] = [];
+    for (let i = 0; i < 3; i++) { px.push(rx + tri[i * 2] * TILE); py.push(ry + tri[i * 2 + 1] * TILE); }
+    // signed area for winding
+    const area = (px[1] - px[0]) * (py[2] - py[0]) - (py[1] - py[0]) * (px[2] - px[0]);
+    const wind = area > 0 ? 1 : -1;
+    let inside = true;
+    let bestD = Infinity, bnx = 0, bny = 0, bcx = 0, bcy = 0;
+    for (let i = 0; i < 3; i++) {
+      const ax = px[i], ay = py[i], qx = px[(i + 1) % 3], qy = py[(i + 1) % 3];
+      const ex = qx - ax, ey = qy - ay;
+      const len = Math.hypot(ex, ey);
+      // outward normal
+      const nx = (ey / len) * wind, ny = (-ex / len) * wind;
+      const side = (b.x - ax) * nx + (b.y - ay) * ny;
+      if (side > 0) inside = false;
+      let t = ((b.x - ax) * ex + (b.y - ay) * ey) / (len * len);
+      t = Math.max(0, Math.min(1, t));
+      const cx = ax + ex * t, cy = ay + ey * t;
+      const d = Math.hypot(b.x - cx, b.y - cy);
+      if (d < bestD) { bestD = d; bcx = cx; bcy = cy; bnx = nx; bny = ny; }
+    }
+    if (inside) {
+      // pushed out through the nearest face
+      const pen = b.r + bestD;
+      b.x += bnx * pen; b.y += bny * pen;
+      this.bounce(b, bnx, bny);
+      return;
+    }
+    if (bestD >= b.r) return;
+    const nx = (b.x - bcx) / (bestD || 1), ny = (b.y - bcy) / (bestD || 1);
+    b.x += nx * (b.r - bestD);
+    b.y += ny * (b.r - bestD);
+    this.bounce(b, nx, ny);
   }
 
   private bounce(b: Body, nx: number, ny: number) {

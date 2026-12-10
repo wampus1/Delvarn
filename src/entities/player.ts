@@ -32,6 +32,13 @@ export class Player extends Entity {
   breathT = 0;
   heartT = 0;
   shoveCd = 0;
+  dodgeT = 0;
+  dodgeCd = 0;
+  charge = 0;
+  power = 1;
+  /** recent weapon lines for the swing smear: ax,ay,bx,by,age */
+  trail: number[][] = [];
+  lean = 0;
   sprinting = false;
   creeping = false;
   noiseLevel = 0;
@@ -81,6 +88,7 @@ export class Player extends Entity {
     this.invuln = Math.max(0, this.invuln - dt);
     this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2);
     this.shoveCd = Math.max(0, this.shoveCd - dt);
+    this.dodgeCd = Math.max(0, this.dodgeCd - dt);
     this.frozen = Math.max(0, this.frozen - dt);
 
     const armor = prof.equip.armor ? ITEMS[prof.equip.armor.id].armor! : null;
@@ -106,9 +114,20 @@ export class Player extends Entity {
     if (this.phase !== 'idle') speed *= 0.45;
     if (b.inWater) speed *= 0.6;
     if (this.hp < this.maxHp * 0.25) speed *= 0.85;
-    const accel = 1 - Math.exp(-(ml > 0 ? 5.5 : 7) * dt);
-    b.vx += (mx * speed - b.vx) * accel;
-    b.vy += (my * speed - b.vy) * accel;
+    if (this.dodgeT > 0) {
+      // committed: the body carries itself until it lands
+      this.dodgeT -= dt;
+      const k = Math.exp(-3.5 * dt);
+      b.vx *= k; b.vy *= k;
+      if (this.dodgeT <= 0) g.particles.burst('dust', this.x, this.y, 5, 25, 0.8, 2.2, [70, 65, 58]);
+    } else {
+      const accel = 1 - Math.exp(-(ml > 0 ? 5.5 : 7) * dt);
+      b.vx += (mx * speed - b.vx) * accel;
+      b.vy += (my * speed - b.vy) * accel;
+    }
+    // lean into motion
+    const side = -Math.sin(this.facing) * b.vx + Math.cos(this.facing) * b.vy;
+    this.lean += (clamp(side / 120, -1, 1) - this.lean) * (1 - Math.exp(-8 * dt));
 
     // ---- facing: heavy, follows the cursor
     const [wx, wy] = g.screenToWorld(inp.mouseX, inp.mouseY);
@@ -160,7 +179,7 @@ export class Player extends Entity {
     if (inp.mousePressed(0) && this.phase === 'idle' && this.frozen <= 0) this.beginAttack(g);
     if (inp.mousePressed(2)) this.throwLight(g);
     if (inp.pressed('f')) this.throwFlask(g);
-    if (inp.pressed(' ')) this.shove(g);
+    if (inp.pressed(' ')) { if (ml > 0) this.dodge(g, mx, my); else this.shove(g); }
     if (inp.pressed('q')) g.useItemById('bandage');
   }
 
@@ -215,6 +234,8 @@ export class Player extends Entity {
     this.phaseT = 0;
     this.hitSet.clear();
     this.swingDir = -this.swingDir;
+    this.charge = 0;
+    this.power = 1;
     this.stamina -= w.stamina;
     this.staminaDelay = 0.9;
   }
@@ -223,6 +244,8 @@ export class Player extends Entity {
     const w = this.weaponStats(g);
     const exhausted = this.stamina <= 0 ? 1.5 : 1;
     this.phaseT += dt;
+    for (const tr of this.trail) tr[4] += dt;
+    this.trail = this.trail.filter((tr) => tr[4] < 0.18);
     const half = w.arc / 2;
     if (this.phase === 'idle') {
       this.swingAngle = this.facing + (w.kind === 'pierce' || w.kind === 'ranged' ? 0 : 0.9 * this.swingDir);
@@ -234,13 +257,26 @@ export class Player extends Entity {
       if (w.kind === 'pierce') { this.thrust = -0.3 * t; this.swingAngle = this.facing; }
       else if (w.kind === 'ranged') { this.thrust = 0; this.swingAngle = this.facing; }
       else this.swingAngle = this.facing - this.swingDir * (half + 0.4 * t);
-      if (t >= 1) {
+      // holding the blow gathers weight behind it
+      const holding = g.input.mouseDown[0] && !g.input.uiCapture && w.kind !== 'ranged' && this.stamina > 0;
+      if (t >= 1 && holding && this.charge < 1) {
+        const before = this.charge;
+        this.charge = Math.min(1, this.charge + dt / 0.85);
+        if (before < 1 && this.charge >= 1) audio.hit(this.x, this.y, 'metal', 0.15);
+        const tremble = Math.sin(g.time * 70) * 0.025 * this.charge;
+        if (w.kind === 'pierce') this.thrust = -0.3 - 0.25 * this.charge;
+        else this.swingAngle = this.facing - this.swingDir * (half + 0.4 + 0.35 * this.charge) + tremble;
+        this.staminaDelay = 0.9;
+      } else if (t >= 1) {
+        this.power = 1 + this.charge * 0.85;
+        this.stamina -= this.charge * w.stamina * 0.6;
         this.phase = 'swing';
         this.phaseT = 0;
-        audio.swing(this.x, this.y, w.force / 300);
+        audio.swing(this.x, this.y, (w.force / 300) * this.power);
         g.noise(this.x, this.y, 110);
         // commit your weight to it
-        this.body!.impulse(Math.cos(this.facing) * w.force * 0.6, Math.sin(this.facing) * w.force * 0.6);
+        this.body!.impulse(Math.cos(this.facing) * w.force * 0.6 * this.power, Math.sin(this.facing) * w.force * 0.6 * this.power);
+        if (this.charge > 0.5) g.shake(2 * this.charge);
         if (w.kind === 'ranged') this.fireBolt(g, w);
       }
     } else if (this.phase === 'swing') {
@@ -248,7 +284,7 @@ export class Player extends Entity {
       if (w.kind === 'pierce') { this.thrust = -0.3 + 1.3 * t; this.swingAngle = this.facing; }
       else if (w.kind === 'ranged') { this.thrust = 0; }
       else this.swingAngle = this.facing - this.swingDir * half + this.swingDir * w.arc * t;
-      if (w.kind !== 'ranged') this.sweep(g, w);
+      if (w.kind !== 'ranged') { this.sweep(g, w); this.trail.push([...this.weaponLine(g), 0]); }
       if (t >= 1) { this.phase = 'recover'; this.phaseT = 0; }
     } else if (this.phase === 'recover') {
       const t = clamp(this.phaseT / (w.recover * exhausted), 0, 1);
@@ -271,9 +307,12 @@ export class Player extends Entity {
       const dl = Math.hypot(dx, dy) || 1;
       dx /= dl; dy /= dl;
       const tipX = (ax + bx * 2) / 3, tipY = (ay + by * 2) / 3;
-      const dmg = w.damage * rand(0.85, 1.15) * (this.stamina <= 0 ? 0.6 : 1);
-      e.takeHit({ damage: dmg, kind: w.kind, x: tipX, y: tipY, dx, dy, force: w.force, source: this }, g, part);
-      if (e.isCreature) { g.hitstop(0.06); g.shake(w.force / 120); }
+      const dmg = w.damage * this.power * rand(0.85, 1.15) * (this.stamina <= 0 ? 0.6 : 1);
+      e.takeHit({ damage: dmg, kind: w.kind, x: tipX, y: tipY, dx, dy, force: w.force * this.power, source: this }, g, part);
+      e.flashT = 0.09;
+      if (this.power > 1.4 && 'stunned' in e) (e as unknown as { stunned: number }).stunned += (this.power - 1) * 0.7;
+      if (e.isCreature) { g.hitstop(0.05 + (this.power - 1) * 0.08); g.shake((w.force / 120) * this.power); }
+      g.particles.burst('spark', tipX, tipY, w.kind === 'blunt' ? 3 : 5, 120, 0.25, 1.2, [255, 230, 190], true, dx, dy, 1.2);
       // a blunt weapon stops on what it hits
       if (w.kind === 'blunt' && e.isCreature) { this.phase = 'recover'; this.phaseT = 0; }
     }
@@ -309,6 +348,25 @@ export class Player extends Entity {
     const t = 0.69; // time of flight for vz=110, gravity=320
     g.add(new Projectile(this.x + Math.cos(a) * 10, this.y + Math.sin(a) * 10, (Math.cos(a) * d) / t, (Math.sin(a) * d) / t, 'flask', 0, this));
     audio.swing(this.x, this.y, 0.3);
+  }
+
+  dodge(g: Game, mx: number, my: number) {
+    if (this.dodgeCd > 0 || this.dodgeT > 0 || this.stamina < 14 || this.frozen > 0) return;
+    const armor = g.profile.equip.armor ? ITEMS[g.profile.equip.armor.id].armor! : null;
+    const heavy = 1 - (armor?.slow ?? 0) * 1.6;
+    const cost = hasArtifact(g.profile, 'nimble') ? 9 : 18;
+    this.stamina -= cost;
+    this.staminaDelay = 0.8;
+    this.dodgeT = 0.32;
+    this.dodgeCd = 0.55;
+    this.invuln = Math.max(this.invuln, 0.24 * heavy);
+    if (this.phase === 'windup') { this.phase = 'idle'; this.charge = 0; }
+    const v = 250 * heavy;
+    this.body!.vx = mx * v;
+    this.body!.vy = my * v;
+    audio.swing(this.x, this.y, 0.3);
+    audio.step(this.x, this.y, 1.2);
+    g.noise(this.x, this.y, 130);
   }
 
   shove(g: Game) {
@@ -362,12 +420,43 @@ export class Player extends Entity {
     ctx.translate(b.x, b.y);
     if (fall > 0) { ctx.scale(1 - fall * 0.9, 1 - fall * 0.9); ctx.rotate(fall * 4); }
     const w = this.weaponStats(g);
+    // feet: they step where the body goes, not where it looks
+    if (fall <= 0) {
+      const mv = Math.atan2(b.vy, b.vx);
+      const spd = b.speed;
+      const stride = Math.min(1, spd / 70) * 4.5;
+      ctx.fillStyle = SIL;
+      for (const sd of [-1, 1]) {
+        const ph = Math.sin(this.bob + (sd > 0 ? Math.PI : 0)) * stride;
+        const ang = spd > 8 ? mv : a;
+        const fx = Math.cos(ang) * ph + Math.cos(ang + Math.PI / 2) * sd * 3.6;
+        const fy = Math.sin(ang) * ph + Math.sin(ang + Math.PI / 2) * sd * 3.6;
+        ctx.beginPath(); ctx.ellipse(fx, fy, 3, 1.8, ang, 0, TAU); ctx.fill();
+      }
+    }
+    // the smear of a swing
+    if (this.trail.length > 1) {
+      ctx.save();
+      ctx.translate(-b.x, -b.y);
+      for (let i = 1; i < this.trail.length; i++) {
+        const p0 = this.trail[i - 1], p1 = this.trail[i];
+        const al = (1 - p1[4] / 0.18) * 0.22 * this.power;
+        ctx.fillStyle = `rgba(170,165,150,${al})`;
+        ctx.beginPath();
+        ctx.moveTo(p0[0] + (p0[2] - p0[0]) * 0.45, p0[1] + (p0[3] - p0[1]) * 0.45);
+        ctx.lineTo(p0[2], p0[3]); ctx.lineTo(p1[2], p1[3]);
+        ctx.lineTo(p1[0] + (p1[2] - p1[0]) * 0.45, p1[1] + (p1[3] - p1[1]) * 0.45);
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.restore();
+    }
     // weapon (drawn under the body)
     ctx.save();
     ctx.translate(-b.x, -b.y);
     this.drawWeapon(ctx, g, w);
     ctx.restore();
-    ctx.rotate(a);
+    ctx.rotate(a + this.lean * 0.15);
+    if (this.dodgeT > 0) ctx.scale(1, 0.85);
     const bob = Math.sin(this.bob) * 0.6;
     const armor = g.profile.equip.armor ? ITEMS[g.profile.equip.armor.id].armor!.shape : null;
     // cloak
@@ -453,6 +542,13 @@ export class Player extends Entity {
   }
 
   drawEmissive(ctx: CanvasRenderingContext2D, g: Game) {
+    if (this.charge > 0.98 && this.phase === 'windup') {
+      const [, , bx, by] = this.weaponLine(g);
+      const a = 0.5 + 0.5 * Math.sin(g.time * 30);
+      ctx.strokeStyle = `rgba(255,240,210,${a * 0.8})`;
+      ctx.lineWidth = 0.8;
+      ctx.beginPath(); ctx.moveTo(bx - 4, by); ctx.lineTo(bx + 4, by); ctx.moveTo(bx, by - 4); ctx.lineTo(bx, by + 4); ctx.stroke();
+    }
     const it = g.profile.equip.light;
     if (!it || (it.fuel ?? 0) <= 0 || this.fallT > 0) return;
     const [hx, hy] = this.handPos();

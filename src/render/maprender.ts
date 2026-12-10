@@ -1,4 +1,4 @@
-import { TileMap, T, TILE, isSolidTile } from '../world/tilemap';
+import { TileMap, T, TILE, isSolidTile, CHAMFER_TRI } from '../world/tilemap';
 import { hash2, vnoise } from '../core/math';
 
 type RGB = [number, number, number];
@@ -150,6 +150,20 @@ export function renderMap(map: TileMap, seed: number): HTMLCanvasElement {
           break;
         }
         case T.Rock: {
+          const sh = map.shapeAt(tx, ty);
+          if (sh) {
+            // the open half shows the ground beside it
+            const ny = sh <= 2 ? ty - 1 : ty + 1;
+            const nb = map.get(tx, ny);
+            fill(x, y, TILE, TILE, BASE[nb] ?? BASE[T.Dirt], n);
+            const tri = CHAMFER_TRI[sh];
+            ctx.fillStyle = `rgb(${BASE[T.Rock][0] * n | 0},${BASE[T.Rock][1] * n | 0},${BASE[T.Rock][2] * n | 0})`;
+            ctx.beginPath();
+            ctx.moveTo(x + tri[0] * TILE, y + tri[1] * TILE);
+            ctx.lineTo(x + tri[2] * TILE, y + tri[3] * TILE);
+            ctx.lineTo(x + tri[4] * TILE, y + tri[5] * TILE);
+            ctx.closePath(); ctx.fill();
+          }
           ctx.fillStyle = 'rgba(40,37,34,0.6)';
           for (let k = 0; k < 3; k++) {
             const sx = x + hash2(tx * 3 + k, ty, seed + 11) * TILE, sy = y + hash2(tx, ty * 3 + k, seed + 12) * TILE;
@@ -158,6 +172,32 @@ export function renderMap(map: TileMap, seed: number): HTMLCanvasElement {
           break;
         }
       }
+    }
+  // rims: the thin face of stone that light can catch
+  for (let ty = 0; ty < map.h; ty++)
+    for (let tx = 0; tx < map.w; tx++) {
+      const t = map.get(tx, ty);
+      if (t !== T.Rock && t !== T.Wall) continue;
+      const x = tx * TILE, y = ty * TILE;
+      const sh = map.shapeAt(tx, ty);
+      const col = t === T.Wall ? 'rgba(96,88,78,0.9)' : 'rgba(78,72,64,0.9)';
+      ctx.fillStyle = col;
+      const open = (dx: number, dy: number) => !isSolidTile(map.get(tx + dx, ty + dy));
+      if (sh) {
+        const tri = CHAMFER_TRI[sh];
+        // diagonal face
+        const [ax, ay, bx, by] = sh === 1 || sh === 4 ? [0, 0, 1, 1] : [1, 0, 0, 1];
+        void tri;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(x + ax * TILE, y + ay * TILE); ctx.lineTo(x + bx * TILE, y + by * TILE); ctx.stroke();
+        continue;
+      }
+      const R = 3;
+      if (open(0, -1)) ctx.fillRect(x, y, TILE, R);
+      if (open(0, 1)) ctx.fillRect(x, y + TILE - R, TILE, R);
+      if (open(-1, 0)) ctx.fillRect(x, y, R, TILE);
+      if (open(1, 0)) ctx.fillRect(x + TILE - R, y, R, TILE);
     }
   // grain over everything
   const img = ctx.getImageData(0, 0, c.width, c.height);

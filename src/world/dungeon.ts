@@ -310,6 +310,7 @@ export function buildDungeon(depth: number, seed: number, rollLoot: (rich: boole
   for (let i = 0; i < MAP * MAP; i++) if (!seen[i] && !isSolidTile(map.tiles[i])) map.tiles[i] = T.Rock;
   const reachable = ents.filter((e) => seen[Math.floor(e.y / TILE) * MAP + Math.floor(e.x / TILE)]);
 
+  map.chamfer();
   map.buildSegments();
   const amb = Math.max(2, 7 - depth);
   return {

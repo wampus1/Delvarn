@@ -25,11 +25,21 @@ export const isSolidTile = (t: number) => SOLID[t] === 1;
 export const isOpaqueTile = (t: number) => OPAQUE[t] === 1;
 export const isWalkable = (t: number) => !SOLID[t] && t !== T.Chasm;
 
-const BUCKET = 8; // tiles per segment bucket
+const BUCKET = 8;
+export const CHAMFER_OPEN: Record<number, string[]> = { 1: ['n', 'e'], 2: ['n', 'w'], 3: ['s', 'e'], 4: ['s', 'w'] };
+/** Solid triangle of a chamfered tile in unit coordinates. */
+export const CHAMFER_TRI: Record<number, number[]> = {
+  1: [0, 0, 1, 1, 0, 1],
+  2: [1, 0, 1, 1, 0, 1],
+  3: [0, 0, 1, 0, 0, 1],
+  4: [0, 0, 1, 0, 1, 1],
+}; // tiles per segment bucket
 
 /** Grid of tiles plus merged occluding wall segments for raycasting. */
 export class TileMap {
   tiles: Uint8Array;
+  /** 0 = full tile; 1..4 = a rock tile cut diagonally (open NE, NW, SE, SW) */
+  shape: Uint8Array;
   /** Flat segment array: x1,y1,x2,y2 per segment. */
   segs: Float32Array = new Float32Array(0);
   segCount = 0;
@@ -41,6 +51,7 @@ export class TileMap {
 
   constructor(public w: number, public h: number, fill: T = T.Rock) {
     this.tiles = new Uint8Array(w * h).fill(fill);
+    this.shape = new Uint8Array(w * h);
   }
 
   inBounds(x: number, y: number) {
@@ -63,6 +74,35 @@ export class TileMap {
     return isOpaqueTile(this.get(x, y));
   }
 
+  shapeAt(x: number, y: number) {
+    return x < 0 || y < 0 || x >= this.w || y >= this.h ? 0 : this.shape[y * this.w + x];
+  }
+
+  /** Opacity as seen from one side of the tile ('n','s','e','w'). Chamfered tiles are open on their cut sides. */
+  private opqSide(x: number, y: number, side: string) {
+    if (!this.opaque(x, y)) return false;
+    const sh = this.shapeAt(x, y);
+    if (!sh) return true;
+    const open = CHAMFER_OPEN[sh];
+    return !open.includes(side);
+  }
+
+  /** Cut convex rock corners diagonally so caves read as natural stone. */
+  chamfer() {
+    const solid = (x: number, y: number) => isSolidTile(this.get(x, y));
+    for (let y = 1; y < this.h - 1; y++)
+      for (let x = 1; x < this.w - 1; x++) {
+        if (this.get(x, y) !== T.Rock) continue;
+        const n = !solid(x, y - 1), s = !solid(x, y + 1), e = !solid(x + 1, y), w = !solid(x - 1, y);
+        let sh = 0;
+        if (n && e && !s && !w && !solid(x + 1, y - 1)) sh = 1;
+        else if (n && w && !s && !e && !solid(x - 1, y - 1)) sh = 2;
+        else if (s && e && !n && !w && !solid(x + 1, y + 1)) sh = 3;
+        else if (s && w && !n && !e && !solid(x - 1, y + 1)) sh = 4;
+        this.shape[y * this.w + x] = sh;
+      }
+  }
+
   /** Build merged edges between opaque and non-opaque tiles. */
   buildSegments() {
     const out: number[] = [];
@@ -72,8 +112,8 @@ export class TileMap {
       let runTop = -1; // edge where opaque is above, open below (faces down)
       let runBot = -1; // opaque below, open above
       for (let x = 0; x <= W; x++) {
-        const above = x < W ? this.opaque(x, y - 1) : false;
-        const below = x < W ? this.opaque(x, y) : false;
+        const above = x < W ? this.opqSide(x, y - 1, 's') : false;
+        const below = x < W ? this.opqSide(x, y, 'n') : false;
         const faceDown = x < W && above && !below && y < H;
         const faceUp = x < W && below && !above && y > 0;
         if (faceDown) { if (runTop < 0) runTop = x; } else if (runTop >= 0) { out.push(runTop * TILE, y * TILE, x * TILE, y * TILE); runTop = -1; }
@@ -83,14 +123,22 @@ export class TileMap {
     for (let x = 0; x <= W; x++) {
       let runL = -1, runR = -1;
       for (let y = 0; y <= H; y++) {
-        const left = y < H ? this.opaque(x - 1, y) : false;
-        const right = y < H ? this.opaque(x, y) : false;
+        const left = y < H ? this.opqSide(x - 1, y, 'e') : false;
+        const right = y < H ? this.opqSide(x, y, 'w') : false;
         const a = y < H && left && !right && x < W;
         const b = y < H && right && !left && x > 0;
         if (a) { if (runL < 0) runL = y; } else if (runL >= 0) { out.push(x * TILE, runL * TILE, x * TILE, y * TILE); runL = -1; }
         if (b) { if (runR < 0) runR = y; } else if (runR >= 0) { out.push(x * TILE, runR * TILE, x * TILE, y * TILE); runR = -1; }
       }
     }
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const sh = this.shape[y * W + x];
+        if (!sh) continue;
+        const x0 = x * TILE, y0 = y * TILE, x1 = x0 + TILE, y1 = y0 + TILE;
+        if (sh === 1 || sh === 4) out.push(x0, y0, x1, y1);
+        else out.push(x1, y0, x0, y1);
+      }
     this.segs = new Float32Array(out);
     this.segCount = out.length / 4;
     this.bw = Math.ceil(W / BUCKET);

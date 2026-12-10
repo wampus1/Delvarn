@@ -40,6 +40,9 @@ export class Game {
   cutscene = false;
   fade: Fade = { a: 1, target: 1, speed: 1, cb: null, color: '0,0,0' };
   viewR = 520;
+  softLight = true;
+  private softCanvas = document.createElement('canvas');
+  paused = false;
   losPoly: Float32Array = new Float32Array(0);
   returnX = 0;
   returnY = 0;
@@ -326,10 +329,12 @@ export class Game {
         c.stroke();
         if (Math.random() < 0.4) { c.fillStyle = 'rgba(150,140,120,0.55)'; c.beginPath(); c.arc(rand(-4, 4), rand(-4, 4), 3, 0, TAU); c.fill(); }
         break;
-      case 'stain':
-        c.fillStyle = 'rgba(20,14,10,0.4)';
-        c.beginPath(); c.ellipse(0, 0, rand(6, 14), rand(4, 9), 0, 0, TAU); c.fill();
+      case 'stain': {
+        c.fillStyle = 'rgba(20,14,10,0.16)';
+        const r0 = rand(5, 11);
+        for (let i = 0; i < 6; i++) { c.beginPath(); c.arc(rand(-r0, r0), rand(-r0 * 0.6, r0 * 0.6), rand(2, r0 * 0.7), 0, TAU); c.fill(); }
         break;
+      }
       case 'crack':
         c.strokeStyle = 'rgba(10,9,8,0.7)'; c.lineWidth = 1;
         c.beginPath(); c.moveTo(-10, 0); c.lineTo(-3, 2); c.lineTo(2, -3); c.lineTo(10, 1); c.stroke();
@@ -479,6 +484,11 @@ export class Game {
   // =============================================================== update
   update(dt: number) {
     if (this.scene === 'title') return;
+    if (this.input.pressed('escape') && !this.cutscene) {
+      if (this.ui.panel !== 'none' && this.ui.panel !== 'pause') this.ui.closeAll();
+      else this.ui.togglePause();
+    }
+    if (this.paused) return;
     this.time += dt;
     // fade
     const f = this.fade;
@@ -500,13 +510,13 @@ export class Game {
     // input that isn't the player's body
     if (!this.cutscene) {
       if (this.input.pressed('tab') || this.input.pressed('i')) this.ui.toggleInventory();
-      if (this.input.pressed('escape')) this.ui.closeAll();
       if (this.input.pressed('e') && !this.input.uiCapture) this.tryInteract();
     }
 
     for (let i = 0; i < this.entities.length; i++) {
       const e = this.entities[i];
       if (e.dead) continue;
+      if (e.flashT > 0) e.flashT -= dt;
       // far-off sleepers dream cheaply
       if (e instanceof Monster && (e.state === 'idle' || e.state === 'wander') && Math.abs(e.x - p.x) + Math.abs(e.y - p.y) > 1300) continue;
       e.update(dt, this);
@@ -695,14 +705,32 @@ export class Game {
       vis.push(e);
     }
     vis.sort((a, b) => a.layer - b.layer);
-    for (const e of vis) e.draw(ctx, this);
+    // contact shadows: everything rests on something
+    ctx.fillStyle = 'rgba(0,0,0,0.32)';
+    for (const e of vis) {
+      if (!e.body || e.layer < 1 || e.occluder) continue;
+      const r = e.radius;
+      ctx.beginPath(); ctx.ellipse(e.x + 1.5, e.y + 2.5, r * 1.05, r * 0.9, 0, 0, TAU); ctx.fill();
+    }
+    for (const e of vis) {
+      if (e.flashT > 0) { ctx.filter = 'invert(0.55)'; e.draw(ctx, this); ctx.filter = 'none'; }
+      else e.draw(ctx, this);
+    }
     this.particles.draw(ctx, false);
 
     // ---- light
     this.renderLight(z, ox, oy, vx0, vy0, vw, vh);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'multiply';
-    ctx.drawImage(this.lightCanvas, 0, 0, W, H);
+    if (this.softLight) {
+      // soften shadow edges at half resolution
+      const sc = this.softCanvas, sx2 = sc.getContext('2d')!;
+      if (sc.width !== this.lightCanvas.width || sc.height !== this.lightCanvas.height) { sc.width = this.lightCanvas.width; sc.height = this.lightCanvas.height; }
+      sx2.filter = 'blur(1px)';
+      sx2.drawImage(this.lightCanvas, 0, 0);
+      sx2.filter = 'none';
+      ctx.drawImage(sc, 0, 0, W, H);
+    } else ctx.drawImage(this.lightCanvas, 0, 0, W, H);
 
     // ---- emissive, only what you can actually see
     ctx.setTransform(z, 0, 0, z, ox, oy);
@@ -797,10 +825,10 @@ export class Game {
       const poly = this.polyFor(L, rad);
       const g = lc.createRadialGradient(L.x, L.y, 0, L.x, L.y, rad);
       const c = (k: number) => `rgb(${clamp(L.r * int * k * 255, 0, 255) | 0},${clamp(L.g * int * k * 255, 0, 255) | 0},${clamp(L.b * int * k * 255, 0, 255) | 0})`;
-      g.addColorStop(0, c(1));
-      g.addColorStop(0.2, c(0.75));
-      g.addColorStop(0.5, c(0.3));
-      g.addColorStop(0.8, c(0.08));
+      g.addColorStop(0, c(1.1));
+      g.addColorStop(0.25, c(0.85));
+      g.addColorStop(0.55, c(0.38));
+      g.addColorStop(0.8, c(0.11));
       g.addColorStop(1, 'rgb(0,0,0)');
       lc.fillStyle = g;
       pathPoly(lc, poly);

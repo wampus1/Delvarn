@@ -4,8 +4,9 @@ import { Equip, displayName, addItem, countItem, removeItem, saveProfile } from 
 import { NPCS, QUESTS, QuestDef } from '../game/dialogue';
 import type { Npc } from '../entities/npc';
 import { audio } from '../core/audio';
+import { wipeProfile } from '../game/profile';
 
-type Panel = 'none' | 'inventory' | 'dialogue' | 'shop' | 'stash';
+type Panel = 'none' | 'inventory' | 'dialogue' | 'shop' | 'stash' | 'pause';
 
 const h = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => {
   const e = document.createElement(tag);
@@ -26,6 +27,14 @@ export class UI {
     this.root = document.getElementById('ui')!;
     this.tip = h('div', 'tip');
     document.body.appendChild(this.tip);
+    window.addEventListener('keydown', (e) => {
+      if (this.panel !== 'dialogue') return;
+      const n = parseInt(e.key, 10);
+      if (n >= 1 && n <= 9) {
+        const btn = this.root.querySelectorAll<HTMLButtonElement>('.opts button')[n - 1];
+        btn?.click();
+      }
+    });
     document.addEventListener('mousemove', (e) => {
       this.tip.style.left = e.clientX + 16 + 'px';
       this.tip.style.top = e.clientY + 12 + 'px';
@@ -35,6 +44,7 @@ export class UI {
   private open(p: Panel) {
     this.panel = p;
     this.g.input.uiCapture = p !== 'none';
+    this.g.paused = p === 'pause';
     this.selected = null;
     this.render();
   }
@@ -49,6 +59,10 @@ export class UI {
   }
   openDialogue(n: Npc) { this.npc = n; audio.ui(); this.open('dialogue'); }
   openStash() { this.open('stash'); }
+  togglePause() {
+    if (this.panel === 'pause') this.closeAll();
+    else { audio.ui(); this.npc = null; this.open('pause'); }
+  }
   refresh() { if (this.panel !== 'none') this.render(); }
 
   private hideTip() { this.tip.style.display = 'none'; }
@@ -92,7 +106,7 @@ export class UI {
     return box;
   }
 
-  private slot(it: Item | null, onClick: () => void, price?: number, cls = ''): HTMLElement {
+  private slot(it: Item | null, onClick: () => void, price?: number, cls = '', onDouble?: () => void, onRight?: () => void): HTMLElement {
     const s = h('div', 'slot ' + cls);
     if (it) {
       const img = h('img');
@@ -109,6 +123,8 @@ export class UI {
       s.onmouseenter = () => this.showTip(it, price);
       s.onmouseleave = () => this.hideTip();
       s.onclick = () => { audio.ui(); onClick(); };
+      if (onDouble) s.ondblclick = () => onDouble();
+      s.oncontextmenu = (e) => { e.preventDefault(); onRight?.(); };
     } else s.classList.add('empty');
     return s;
   }
@@ -129,6 +145,7 @@ export class UI {
     else if (this.panel === 'dialogue') this.renderDialogue(wrap);
     else if (this.panel === 'shop') this.renderShop(wrap);
     else if (this.panel === 'stash') this.renderStash(wrap);
+    else if (this.panel === 'pause') this.renderPause(wrap);
   }
 
   // --------------------------------------------------------------- inventory
@@ -140,12 +157,14 @@ export class UI {
     for (const [k, glyph] of slots) {
       const row = h('div', 'eqrow');
       row.appendChild(h('span', 'glyph', glyph));
-      row.appendChild(this.slot(p.equip[k], () => g.unequip(k)));
+      row.appendChild(this.slot(p.equip[k], () => g.unequip(k), undefined, 'eqslot'));
       eq.appendChild(row);
     }
     cols.appendChild(eq);
     const grid = h('div', 'grid');
-    for (const it of p.inv) grid.appendChild(this.slot(it, () => { this.selected = it; this.render(); }));
+    for (const it of p.inv) grid.appendChild(this.slot(it, () => { this.selected = it; this.render(); }, undefined, '',
+      () => { if (['quest', 'trophy', 'currency', 'ammo'].includes(ITEMS[it.id].cat)) return; g.useItem(it); this.selected = null; this.render(); },
+      () => { g.dropFromInv(it); this.selected = null; this.render(); }));
     for (let i = p.inv.length; i < 20; i++) grid.appendChild(this.slot(null, () => {}));
     cols.appendChild(grid);
     wrap.appendChild(cols);
@@ -276,6 +295,36 @@ export class UI {
     back.onclick = () => this.open('dialogue');
     foot.appendChild(back);
     wrap.appendChild(foot);
+  }
+
+  // --------------------------------------------------------------- pause
+  private wipeArmed = false;
+  private renderPause(wrap: HTMLElement) {
+    const g = this.g;
+    wrap.appendChild(h('div', 'who', 'still'));
+    const opts = h('div', 'popts');
+    const btn = (label: string, fn: () => void) => { const b = h('button', '', label); b.onclick = () => { audio.ui(); fn(); }; opts.appendChild(b); return b; };
+    btn('Return', () => this.closeAll());
+    btn(g.softLight ? 'Soft shadows: on' : 'Soft shadows: off', () => { g.softLight = !g.softLight; this.render(); });
+    const vol = h('label', 'vol', 'volume ');
+    const range = h('input') as HTMLInputElement;
+    range.type = 'range'; range.min = '0'; range.max = '1'; range.step = '0.05';
+    range.value = String(audio.master?.gain.value ?? 0.8);
+    range.oninput = () => { if (audio.master) audio.master.gain.value = parseFloat(range.value); };
+    vol.appendChild(range);
+    opts.appendChild(vol);
+    btn(this.wipeArmed ? 'Forget everything? (again to confirm)' : 'Forget everything', () => {
+      if (this.wipeArmed) { wipeProfile(); location.reload(); return; }
+      this.wipeArmed = true;
+      this.render();
+    });
+    wrap.appendChild(opts);
+    const keys = h('div', 'keyhelp');
+    keys.innerHTML = [
+      ['wasd', 'walk'], ['shift', 'run'], ['ctrl', 'creep'], ['space', 'dodge · shove when still'],
+      ['left mouse', 'strike · hold to gather'], ['right mouse', 'throw your light'], ['e', 'touch'], ['f', 'oil'], ['q', 'bandage'], ['tab', 'what you carry'],
+    ].map(([k, v]) => `<div><span>${k}</span>${v}</div>`).join('');
+    wrap.appendChild(keys);
   }
 
   // --------------------------------------------------------------- stash

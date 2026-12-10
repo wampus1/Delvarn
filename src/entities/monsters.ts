@@ -116,6 +116,10 @@ export abstract class Monster extends Entity {
     this.stunned = Math.max(0, this.stunned - dt);
     this.frozen = Math.max(0, this.frozen - dt);
     if (this.hp <= 0 && !this.dead) this.die(g);
+    // the wounded leave a trail
+    if (this.hp < this.maxHp * 0.5 && Math.random() < dt * (1.5 + (1 - this.hp / this.maxHp) * 3)) {
+      g.particles.spawn('blood', this.x + rand(-3, 3), this.y + rand(-3, 3), rand(-10, 10), rand(-10, 10), 0.25, 1.1, this.blood, false, 6);
+    }
   }
 
   abstract die(g: Game): void;
@@ -430,12 +434,14 @@ export class Crawler extends Monster {
   drawEmissive(ctx: CanvasRenderingContext2D, g: Game) {
     const s = this.s;
     const a = this.heading;
+    const rearing = this.state === 'attack' && this.lungeT === 0;
     const glow = this.state === 'hunt' || this.state === 'attack' || this.state === 'wary' ? 0.95 : 0.4;
     const blink = Math.sin(g.time * 0.7 + this.id * 3) > 0.97 ? 0 : 1;
-    ctx.fillStyle = `rgba(200,30,20,${glow * blink})`;
+    ctx.fillStyle = rearing ? 'rgba(255,90,60,1)' : `rgba(200,30,20,${glow * blink})`;
+    const er = rearing ? 1.5 : 0.9;
     const ax = Math.cos(a), ay = Math.sin(a), px = -ay, py = ax;
     for (const [f, sd] of [[5.5, 1.4], [5.5, -1.4], [4.2, 2.6], [4.2, -2.6]]) {
-      ctx.beginPath(); ctx.arc(this.x + ax * f * s + px * sd * s, this.y + ay * f * s + py * sd * s, 0.9 * s, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.arc(this.x + ax * f * s + px * sd * s, this.y + ay * f * s + py * sd * s, er * s, 0, TAU); ctx.fill();
     }
   }
 }

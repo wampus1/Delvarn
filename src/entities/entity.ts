@@ -46,6 +46,8 @@ export abstract class Entity {
   /** can be interacted with using E */
   interactive = false;
   interactRadius = 28;
+  /** brief pale flash when struck */
+  flashT = 0;
   protected _x = 0;
   protected _y = 0;
 

@@ -51,3 +51,10 @@ button:hover { border-color: #8a7f68; background: #15130f; }
 .plabel { width: 52px; letter-spacing: 0.1em; }
 .pdots { color: #b0a078; letter-spacing: 2px; }
 .tprice { margin-top: 6px; font-size: 13px; color: #a8976a; display: flex; align-items: center; gap: 6px; }
+.panel.pause { min-width: 340px; }
+.popts { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.vol { font-size: 12px; color: #6a6252; letter-spacing: 0.15em; display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+.vol input { flex: 1; accent-color: #8a7a4c; }
+.keyhelp { margin-top: 18px; font-size: 11px; color: #4f493e; display: grid; grid-template-columns: 1fr 1fr; gap: 3px 16px; }
+.keyhelp span { display: inline-block; min-width: 78px; color: #7a705e; }
+.slot.eqslot { border-color: #3a342b; }

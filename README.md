@@ -24,15 +24,16 @@ On the title screen, **Delete** wipes your saved profile.
 |---|---|
 | WASD | move (heavy; you accelerate and turn slowly) |
 | Mouse | face / aim |
-| Left mouse | attack (wind-up, swing, recover) |
+| Left mouse | attack (wind-up, swing, recover); hold to gather a heavier blow |
 | Right mouse | throw your held light |
 | Shift | sprint (loud, tiring) |
 | Ctrl / C | creep (silent, slow) |
-| Space | shove (push crates, boulders, creatures) |
+| Space | dodge while moving (brief invulnerability); shove when standing still |
 | E | interact (a faint diamond marks what you can touch) |
 | F | throw an oil flask |
 | Q | use a bandage |
-| Tab / I | inventory (the world does not pause) |
+| Tab / I | inventory (the world does not pause); double-click to use, right-click to drop |
+| Esc | pause: volume, soft shadows, controls |
 
 ## Design pillars
 
