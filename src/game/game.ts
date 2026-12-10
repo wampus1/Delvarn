@@ -6,7 +6,7 @@ import { TileMap, TILE, T } from '../world/tilemap';
 import { buildTown, LevelData, ABYSS_CX, ABYSS_CY } from '../world/town';
 import { buildDungeon, Decor } from '../world/dungeon';
 import { renderMap } from '../render/maprender';
-import { Light, visibilityPolygon, pathPoly, makeLight } from '../render/lighting';
+import { Light, visibilityPolygon, pathPoly, pointInPoly, makeLight } from '../render/lighting';
 import { Particles } from '../render/particles';
 import { Entity, Fire } from '../entities/entity';
 import { Player } from '../entities/player';
@@ -45,6 +45,8 @@ export class Game {
   private softCanvas = document.createElement('canvas');
   paused = false;
   losPoly: Float32Array = new Float32Array(0);
+  private losTops: Entity[] = [];
+  private lightTops: Entity[] = [];
   returnX = 0;
   returnY = 0;
   private mapCanvas: HTMLCanvasElement | null = null;
@@ -776,6 +778,7 @@ export class Game {
     if (this.revealT > 0) this.drawReveal(ctx);
     ctx.save();
     pathPoly(ctx, this.losPoly);
+    this.traceTops(ctx, this.losPoly, this.losTops);
     ctx.clip();
     for (const e of vis) e.drawEmissive?.(ctx, this);
     for (const e of this.burning) if (!(e instanceof ItemDrop) && !e.light) drawFlame(ctx, e.x, e.y, 5 + e.fire!.size * 5, this.time, e.id);
@@ -814,6 +817,43 @@ export class Game {
       if (Math.abs(b.x - x) < b.r && Math.abs(b.y - y) < b.hh) continue;
       const x0 = b.x - b.r, x1 = b.x + b.r, y0 = b.y - b.hh, y1 = b.y + b.hh;
       out.push(x0, y0, x1, y0, x1, y0, x1, y1, x1, y1, x0, y1, x0, y1, x0, y0);
+    }
+  }
+
+  /** Occluders are solid, so a polygon stops at their faces and their tops fall into shadow.
+   *  Collect every occluder whose near face the polygon reaches, so its footprint can be added back. */
+  private collectTops(poly: Float32Array, x: number, y: number, r: number, out: Entity[]) {
+    out.length = 0;
+    for (const e of this.entities) {
+      if (!e.occluder || !e.body || e.dead) continue;
+      const b = e.body;
+      if (Math.abs(b.x - x) > r + b.r || Math.abs(b.y - y) > r + b.hh) continue;
+      // the point of the box nearest the viewer, nudged back toward it
+      const nx = clamp(x, b.x - b.r, b.x + b.r), ny = clamp(y, b.y - b.hh, b.y + b.hh);
+      const d = Math.hypot(nx - x, ny - y);
+      if (d > r) continue;
+      if (d > 2 && !pointInPoly(poly, nx - (nx - x) / d * 1.5, ny - (ny - y) / d * 1.5)) continue;
+      out.push(e);
+    }
+  }
+
+  /** Append footprints as subpaths wound the same way as the polygon, so the nonzero rule
+   *  unions them with it instead of punching holes or double-filling where they overlap. */
+  private traceTops(ctx: CanvasRenderingContext2D, poly: Float32Array, tops: Entity[]) {
+    if (!tops.length) return;
+    let area = 0;
+    for (let i = 0, n = poly.length; i < n; i += 2) {
+      const j = (i + 2) % n;
+      area += poly[i] * poly[j + 1] - poly[j] * poly[i + 1];
+    }
+    const cw = area > 0;
+    for (const e of tops) {
+      const b = e.body!;
+      const x0 = b.x - b.r - 2, y0 = b.y - b.hh - 2, x1 = b.x + b.r + 2, y1 = b.y + b.hh + 2;
+      ctx.moveTo(x0, y0);
+      if (cw) { ctx.lineTo(x1, y0); ctx.lineTo(x1, y1); ctx.lineTo(x0, y1); }
+      else { ctx.lineTo(x0, y1); ctx.lineTo(x1, y1); ctx.lineTo(x1, y0); }
+      ctx.closePath();
     }
   }
 
@@ -870,6 +910,8 @@ export class Game {
       g.addColorStop(1, 'rgb(0,0,0)');
       lc.fillStyle = g;
       pathPoly(lc, poly);
+      this.collectTops(poly, L.x, L.y, rad, this.lightTops);
+      this.traceTops(lc, poly, this.lightTops);
       lc.fill();
     }
     // what you cannot see is simply not there
@@ -882,7 +924,10 @@ export class Game {
     this.losPoly = visibilityPolygon(p.x, p.y, vr, segs, 7);
     lc.globalCompositeOperation = 'destination-in';
     lc.fillStyle = '#fff';
+    // destination-in keeps only the last fill, so the sight mask is built as one path
     pathPoly(lc, this.losPoly);
+    this.collectTops(this.losPoly, p.x, p.y, vr, this.losTops);
+    this.traceTops(lc, this.losPoly, this.losTops);
     lc.fill();
     lc.globalCompositeOperation = 'destination-over';
     lc.setTransform(1, 0, 0, 1, 0, 0);
