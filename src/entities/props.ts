@@ -6,6 +6,7 @@ import { audio } from '../core/audio';
 import { rand, TAU, clamp, flicker, angleDiff, distToSegment2 } from '../core/math';
 import { Item, ITEMS, drawIcon, makeItem } from '../game/items';
 import { TILE } from '../world/tilemap';
+import { paint, limb, line, circle, ellipse, rect, block, hash, INK, T as P } from './paint';
 
 export const SIL = '#0b0a09';
 export const EDGE = '#2c2721';
@@ -37,14 +38,30 @@ export class Crate extends Entity {
   }
   draw(ctx: CanvasRenderingContext2D) {
     const b = this.body!;
-    const c = charred(ctx, this, '#2a2016');
-    box(ctx, b.x, b.y, b.r, b.hh, c, '#3d3022');
-    ctx.strokeStyle = '#18110b';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(b.x - b.r + 2, b.y - b.hh + 2); ctx.lineTo(b.x + b.r - 2, b.y + b.hh - 2);
-    ctx.moveTo(b.x - b.r + 2, b.y + b.hh - 2); ctx.lineTo(b.x + b.r - 2, b.y - b.hh + 2);
-    ctx.stroke();
+    const x = b.x, y = b.y, hw = b.r, hh = b.hh;
+    const burnt = this.fire!.burning;
+    const dep = Math.max(2.2, hh * 0.3);
+    block(ctx, x, y, hw, hh, burnt ? P.char : P.wood, burnt ? P.char : P.darkwood, dep, 0.8);
+    const t = y - hh, bot = y + hh - dep;
+    // planks across the top, a frame, and a brace
+    ctx.globalAlpha = 0.75;
+    for (let k = 1; k < 3; k++) line(ctx, P.wood.lo, 0.6, x - hw + 1.5, t + ((bot - t) * k) / 3, x + hw - 1.5, t + ((bot - t) * k) / 3);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = P.darkwood.lo; ctx.lineWidth = 1.4;
+    ctx.strokeRect(x - hw + 1.8, t + 1.8, hw * 2 - 3.6, bot - t - 3.6);
+    line(ctx, P.darkwood.base, 1.6, x - hw + 2.4, bot - 2.4, x + hw - 2.4, t + 2.4);
+    line(ctx, 'rgba(200,160,110,0.18)', 0.5, x - hw + 2.4, bot - 3.4, x + hw - 3.4, t + 2.4);
+    // iron corners and nails
+    for (const [cx, cy, sx, sy] of [[x - hw, t, 1, 1], [x + hw, t, -1, 1], [x - hw, bot, 1, -1], [x + hw, bot, -1, -1]]) {
+      ctx.fillStyle = P.iron.base;
+      ctx.fillRect(Math.min(cx, cx + sx * 3.2), Math.min(cy, cy + sy * 1.2), 3.2, 1.2);
+      ctx.fillRect(Math.min(cx, cx + sx * 1.2), Math.min(cy, cy + sy * 3.2), 1.2, 3.2);
+      ctx.fillStyle = P.iron.hi; ctx.fillRect(cx + sx * 1.6 - 0.35, cy + sy * 1.6 - 0.35, 0.7, 0.7);
+    }
+    // the front face shows its planks too
+    ctx.globalAlpha = 0.6;
+    line(ctx, P.darkwood.lo, 0.5, x - hw + 1, bot + dep * 0.5, x + hw - 1, bot + dep * 0.5);
+    ctx.globalAlpha = 1;
   }
   onTouch(_o: Entity | null, imp: number) {
     if (imp > 70) audio.hit(this.x, this.y, 'wood', imp / 200);
@@ -86,13 +103,35 @@ export class Barrel extends Entity {
   }
   draw(ctx: CanvasRenderingContext2D) {
     const b = this.body!;
-    ctx.fillStyle = charred(ctx, this, this.oil ? '#1c1a14' : '#2a2016');
-    ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, TAU); ctx.fill();
-    ctx.strokeStyle = this.oil ? '#433a26' : '#3d3022';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.arc(b.x, b.y, b.r - 1, 0, TAU); ctx.stroke();
-    ctx.beginPath(); ctx.arc(b.x, b.y, b.r * 0.55, 0, TAU); ctx.stroke();
-    if (this.oil) { ctx.fillStyle = '#0a0806'; ctx.beginPath(); ctx.arc(b.x + 2, b.y - 2, 1.6, 0, TAU); ctx.fill(); }
+    const x = b.x, y = b.y, r = b.r;
+    const burnt = this.fire!.burning;
+    // the bulge of the side, then the lid seen from above
+    paint(ctx, ellipse(x, y + 1.2, r, r), burnt ? P.char : P.darkwood, 0, r, x, y + 1.2);
+    const lid = circle(x, y - 0.6, r - 0.8);
+    paint(ctx, lid, burnt ? P.char : this.oil ? P.oilwood : P.wood, 0, r, x, y - 0.6, 0);
+    ctx.save(); ctx.clip(lid);
+    ctx.translate(x, y - 0.6); ctx.rotate(b.angle);
+    ctx.globalAlpha = 0.7;
+    for (let k = -2; k <= 2; k++) line(ctx, P.wood.lo, 0.5, -r, k * 2.6, r, k * 2.6);
+    ctx.globalAlpha = 1;
+    if (this.oil) {
+      ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(2.4, -2, 1.5, 0, TAU); ctx.fill();
+      // a black slick creeping from the bung
+      ctx.fillStyle = 'rgba(5,4,2,0.7)'; ctx.beginPath(); ctx.ellipse(1, 0.5, 2.6, 4, 0.6, 0, TAU); ctx.fill();
+      ctx.fillStyle = 'rgba(160,150,120,0.25)'; ctx.beginPath(); ctx.ellipse(0.4, -0.4, 0.8, 1.6, 0.6, 0, TAU); ctx.fill();
+    } else {
+      ctx.fillStyle = P.wood.lo; ctx.beginPath(); ctx.arc(-2.6, 2, 0.9, 0, TAU); ctx.fill();
+    }
+    ctx.restore();
+    // iron hoops: the rim and a band round the belly
+    ctx.strokeStyle = INK; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.arc(x, y - 0.6, r - 1, 0, TAU); ctx.stroke();
+    ctx.strokeStyle = P.iron.base; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(x, y - 0.6, r - 1, 0, TAU); ctx.stroke();
+    ctx.strokeStyle = P.iron.hi; ctx.lineWidth = 0.6;
+    ctx.beginPath(); ctx.arc(x, y - 0.6, r - 1, Math.PI * 1.05, Math.PI * 1.6); ctx.stroke();
+    ctx.strokeStyle = P.iron.base; ctx.lineWidth = 0.9;
+    ctx.beginPath(); ctx.arc(x, y + 1.2, r - 0.3, Math.PI * 0.15, Math.PI * 0.85); ctx.stroke();
   }
   onTouch(_o: Entity | null, imp: number) {
     if (imp > 80) audio.hit(this.x, this.y, 'wood', imp / 250);
@@ -128,14 +167,28 @@ export class Boulder extends Entity {
     ctx.save();
     ctx.translate(b.x, b.y);
     ctx.rotate(b.angle);
-    ctx.fillStyle = '#1c1b1a';
-    ctx.beginPath();
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * TAU, rr = b.r * (0.85 + ((i * 7919) % 5) * 0.04);
-      i ? ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+    const p = new Path2D();
+    const pts: [number, number][] = [];
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * TAU, rr = b.r * (0.82 + hash(this.id * 13 + i) * 0.2);
+      pts.push([Math.cos(a) * rr, Math.sin(a) * rr]);
     }
-    ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = '#34312d'; ctx.lineWidth = 1.5; ctx.stroke();
+    p.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i <= pts.length; i++) {
+      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i % pts.length];
+      p.quadraticCurveTo(x0 * 1.06, y0 * 1.06, (x0 + x1) / 2, (y0 + y1) / 2);
+    }
+    p.closePath();
+    paint(ctx, p, P.stone, b.angle, b.r);
+    // a facet, cracks and some lichen
+    ctx.save(); ctx.clip(p);
+    ctx.fillStyle = 'rgba(255,255,255,0.035)';
+    ctx.beginPath(); ctx.moveTo(-b.r, -b.r); ctx.lineTo(b.r * 0.3, -b.r * 0.2); ctx.lineTo(-b.r * 0.2, b.r * 0.4); ctx.closePath(); ctx.fill();
+    line(ctx, 'rgba(0,0,0,0.6)', 0.7, -b.r * 0.1, -b.r * 0.7, b.r * 0.15, -b.r * 0.1, b.r * 0.05, b.r * 0.35);
+    line(ctx, 'rgba(0,0,0,0.5)', 0.5, b.r * 0.15, -b.r * 0.1, b.r * 0.6, b.r * 0.05);
+    ctx.fillStyle = 'rgba(80,95,60,0.35)';
+    for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.arc((hash(this.id + i) - 0.5) * b.r, b.r * 0.3 + hash(this.id * 3 + i) * b.r * 0.5, 0.8 + hash(i + this.id * 7) * 1.4, 0, TAU); ctx.fill(); }
+    ctx.restore();
     ctx.restore();
   }
   update() {
@@ -176,13 +229,38 @@ export class Chest extends Entity {
   }
   draw(ctx: CanvasRenderingContext2D) {
     const b = this.body!;
-    box(ctx, b.x, b.y, b.r, b.hh, '#241a10', this.rich ? '#5a4a30' : '#3d3022');
-    ctx.fillStyle = this.rich ? '#6a5838' : '#4a3a26';
-    ctx.fillRect(b.x - 2, b.y - 2, 4, 4);
-    if (this.open) {
-      ctx.fillStyle = '#050403';
-      ctx.fillRect(b.x - b.r + 2, b.y - b.hh + 2, b.r * 2 - 4, b.hh * 2 - 4);
-      box(ctx, b.x, b.y - b.hh - 4, b.r, 3, '#241a10', '#3d3022');
+    const x = b.x, y = b.y, hw = b.r, hh = b.hh;
+    const band = this.rich ? P.brass : P.iron;
+    const dep = 3.5;
+    if (!this.open) {
+      // front face with the lock, a curved lid above it
+      paint(ctx, rect(x - hw, y + hh - dep - 1, hw * 2, dep + 1, 1), P.darkwood, 0, hw, x, y + hh);
+      const lid = rect(x - hw, y - hh, hw * 2, hh * 2 - dep, 2.2);
+      paint(ctx, lid, this.rich ? P.redwood : P.wood, 0, hw, x, y - 1.5);
+      ctx.save(); ctx.clip(lid);
+      const lg = ctx.createLinearGradient(0, y - hh, 0, y + hh - dep);
+      lg.addColorStop(0, 'rgba(0,0,0,0.35)'); lg.addColorStop(0.45, 'rgba(255,220,170,0.06)'); lg.addColorStop(1, 'rgba(0,0,0,0.3)');
+      ctx.fillStyle = lg; ctx.fillRect(x - hw, y - hh, hw * 2, hh * 2);
+      ctx.restore();
+      ctx.globalAlpha = 0.6;
+      for (const k of [-0.5, 0.5]) line(ctx, P.wood.lo, 0.5, x - hw + 1, y - 1.5 + k * 5, x + hw - 1, y - 1.5 + k * 5);
+      ctx.globalAlpha = 1;
+      for (const bx of [x - hw * 0.62, x + hw * 0.62]) {
+        paint(ctx, rect(bx - 1.3, y - hh, 2.6, hh * 2, 0.5), band, 0, 3, bx, y, 0.5);
+        ctx.fillStyle = band.hi; ctx.fillRect(bx - 0.4, y - hh + 1.5, 0.8, 0.8); ctx.fillRect(bx - 0.4, y + hh - 2.5, 0.8, 0.8);
+      }
+      paint(ctx, rect(x - 2.2, y + hh - dep - 2.4, 4.4, 4.6, 0.8), band, 0, 3, x, y + hh - 2, 0.6);
+      ctx.fillStyle = INK; ctx.fillRect(x - 0.5, y + hh - dep - 0.8, 1, 2);
+    } else {
+      // lid thrown back, the dark inside showing its walls
+      paint(ctx, rect(x - hw, y - hh - 5.5, hw * 2, 6, 1.5), this.rich ? P.redwood : P.wood, 0, hw, x, y - hh - 2.5);
+      for (const bx of [x - hw * 0.62, x + hw * 0.62]) paint(ctx, rect(bx - 1.3, y - hh - 5.5, 2.6, 6, 0.4), band, 0, 2, bx, y - hh - 2.5, 0.4);
+      paint(ctx, rect(x - hw, y - hh, hw * 2, hh * 2, 1), P.darkwood, 0, hw, x, y);
+      ctx.fillStyle = '#040302';
+      ctx.fillRect(x - hw + 2.2, y - hh + 2.2, hw * 2 - 4.4, hh * 2 - 4.4 - dep * 0.6);
+      ctx.fillStyle = 'rgba(60,45,30,0.6)';
+      ctx.fillRect(x - hw + 2.2, y - hh + 2.2, hw * 2 - 4.4, 1.6);
+      for (const bx of [x - hw * 0.62, x + hw * 0.62]) paint(ctx, rect(bx - 1.3, y + hh - dep - 1, 2.6, dep + 1, 0.4), band, 0, 2, bx, y + hh - 1, 0.4);
     }
   }
 }
@@ -215,18 +293,25 @@ export class Sarcophagus extends Entity {
   }
   draw(ctx: CanvasRenderingContext2D) {
     const b = this.body!;
-    box(ctx, b.x, b.y, b.r, b.hh, '#1b1a19', '#3a3733');
-    ctx.fillStyle = '#060505';
-    ctx.fillRect(b.x - b.r + 3, b.y - b.hh + 3, b.r * 2 - 6, b.hh * 2 - 6);
+    const x = b.x, y = b.y, hw = b.r, hh = b.hh;
+    block(ctx, x, y, hw, hh, P.stone, P.stonedark, 3, 1.5);
+    ctx.fillStyle = '#040303';
+    ctx.fillRect(x - hw + 2.5, y - hh + 2.5, hw * 2 - 5, hh * 2 - 5.5);
     const ox = this.vertical ? this.lidOff * 12 : 0, oy = this.vertical ? 0 : this.lidOff * 12;
-    if (this.lidOff < 1 || this.opened) {
-      box(ctx, b.x + ox, b.y + oy, b.r - 1, b.hh - 1, '#24221f', '#45413b');
-      ctx.strokeStyle = '#11100f';
-      ctx.beginPath();
-      if (this.vertical) { ctx.moveTo(b.x + ox, b.y - b.hh + 5); ctx.lineTo(b.x + ox, b.y + b.hh - 5); ctx.moveTo(b.x + ox - 4, b.y - 8); ctx.lineTo(b.x + ox + 4, b.y - 8); }
-      else { ctx.moveTo(b.x - b.r + 5, b.y + oy); ctx.lineTo(b.x + b.r - 5, b.y + oy); ctx.moveTo(b.x - 8, b.y + oy - 4); ctx.lineTo(b.x - 8, b.y + oy + 4); }
-      ctx.stroke();
-    }
+    const lx = x + ox, ly = y + oy - 1.2;
+    const lw = hw - 0.8, lh = hh - 1.6;
+    const lid = rect(lx - lw, ly - lh, lw * 2, lh * 2, 2.5);
+    paint(ctx, lid, P.stonelid, 0, Math.max(lw, lh), lx, ly);
+    // a figure carved on the lid: head, folded hands, the fall of a robe
+    ctx.save(); ctx.translate(lx, ly); if (this.vertical) ctx.rotate(Math.PI / 2);
+    const L = Math.max(lw, lh);
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 0.7;
+    ctx.beginPath(); ctx.arc(-L + 5.5, 0, 2.6, 0, TAU); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-L + 8.2, -3.5); ctx.quadraticCurveTo(0, -5, L - 3, -2); ctx.lineTo(L - 3, 2); ctx.quadraticCurveTo(0, 5, -L + 8.2, 3.5); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-L + 11, -3); ctx.lineTo(-3, 0.5); ctx.moveTo(-L + 11, 3); ctx.lineTo(-3, -0.5); ctx.stroke();
+    ctx.strokeStyle = 'rgba(200,195,180,0.15)';
+    ctx.beginPath(); ctx.arc(-L + 5.3, -0.3, 2.6, Math.PI, Math.PI * 1.6); ctx.stroke();
+    ctx.restore();
   }
 }
 
@@ -253,13 +338,31 @@ export class Shelf extends Entity {
   }
   draw(ctx: CanvasRenderingContext2D) {
     const b = this.body!;
-    box(ctx, b.x, b.y, b.r, b.hh, charred(ctx, this, '#21180f'), '#3a2c1d');
-    ctx.fillStyle = '#100b07';
     const horiz = b.r > b.hh;
-    for (let i = -3; i <= 3; i++) {
-      if (horiz) ctx.fillRect(b.x + i * 6 - 1, b.y - b.hh + 2, 2.5, b.hh * 2 - 4);
-      else ctx.fillRect(b.x - b.r + 2, b.y + i * 6 - 1, b.r * 2 - 4, 2.5);
+    const x = b.x, y = b.y, hw = b.r, hh = b.hh;
+    const burnt = this.fire!.burning;
+    block(ctx, x, y, hw, hh, burnt ? P.char : P.darkwood, P.darkwood, horiz ? 2.5 : 1.5, 0.8);
+    if (burnt) return;
+    // rows of book-tops on the shelf: leaning, uneven, a few gone if searched
+    const cols = ['#3a1a14', '#1f2a20', '#2c2414', '#1d1e2c', '#3a2c1a', '#2a1820', '#30301e'];
+    const len = horiz ? hw * 2 - 3 : hh * 2 - 3;
+    let p = -len / 2, i = 0;
+    ctx.save(); ctx.translate(x, y - (horiz ? 1 : 0)); if (!horiz) ctx.rotate(Math.PI / 2);
+    const depth = (horiz ? hh : hw) * 2 - 4.5;
+    while (p < len / 2 - 1) {
+      const w = 1.4 + hash(this.id * 31 + i) * 1.8;
+      const gone = this.searched && hash(this.id + i * 7) < 0.4;
+      if (!gone) {
+        const d = depth * (0.7 + hash(this.id * 5 + i) * 0.3);
+        ctx.fillStyle = cols[Math.floor(hash(this.id * 3 + i) * cols.length)];
+        ctx.fillRect(p, -depth / 2, Math.min(w, len / 2 - p), d);
+        ctx.fillStyle = 'rgba(210,200,170,0.12)'; ctx.fillRect(p, -depth / 2, 0.45, d);
+        ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(p + w - 0.35, -depth / 2, 0.35, d);
+      }
+      p += w + 0.15; i++;
     }
+    if (this.searched) { ctx.fillStyle = '#3a2c1a'; ctx.save(); ctx.rotate(0.5); ctx.fillRect(-2, depth * 0.2, 6, 2); ctx.restore(); }
+    ctx.restore();
   }
   onBurnOut(g: Game) { this.dead = true; g.scorch(this.x, this.y, 22); }
 }
@@ -283,10 +386,22 @@ export class Altar extends Entity {
   }
   draw(ctx: CanvasRenderingContext2D) {
     const b = this.body!;
-    box(ctx, b.x, b.y, b.r, b.hh, '#1d1c1b', '#4a463f');
+    const x = b.x, y = b.y, hw = b.r, hh = b.hh;
+    block(ctx, x, y, hw, hh, P.stone, P.stonedark, 3.5, 1.2);
+    // a runner of old cloth across it, carvings on the front
+    paint(ctx, rect(x - 5, y - hh - 0.5, 10, hh * 2 - 2.5, 0.5), P.altarcloth, 0, 6, x, y, 0.4);
+    ctx.globalAlpha = 0.5;
+    line(ctx, '#d8c090', 0.4, x - 4, y - hh + 1, x - 4, y + hh - 4);
+    line(ctx, '#d8c090', 0.4, x + 4, y - hh + 1, x + 4, y + hh - 4);
+    ctx.globalAlpha = 1;
+    for (let k = -2; k <= 2; k++) { ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(x + k * 5 - 0.6, y + hh - 3, 1.2, 2.2); }
+    for (const [cx, cy] of [[x - hw + 2.5, y - hh + 2.5], [x + hw - 2.5, y - hh + 2.5]]) {
+      ctx.fillStyle = 'rgba(80,70,55,0.6)'; ctx.beginPath(); ctx.arc(cx, cy, 1.7, 0, TAU); ctx.fill();
+      paint(ctx, circle(cx, cy, 1), P.linen, 0, 1, cx, cy, 0.3);
+    }
     if (this.item) {
       ctx.save();
-      ctx.translate(b.x - 8, b.y - 8);
+      ctx.translate(x - 8, y - 9.5);
       drawIcon(ctx, this.item.id, 16);
       ctx.restore();
     }
@@ -321,12 +436,27 @@ export class Brazier extends Entity {
   }
   onRemove() { audio.stopLoop('br' + this.id); }
   draw(ctx: CanvasRenderingContext2D) {
-    ctx.fillStyle = '#121110';
-    ctx.beginPath(); ctx.arc(this.x, this.y, 9, 0, TAU); ctx.fill();
-    ctx.strokeStyle = '#3b352d'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(this.x, this.y, 8, 0, TAU); ctx.stroke();
-    ctx.fillStyle = this.fire!.burning ? '#2b1408' : '#0a0908';
-    ctx.beginPath(); ctx.arc(this.x, this.y, 5, 0, TAU); ctx.fill();
+    const x = this.x, y = this.y;
+    // three splayed legs, then the bowl and its rim
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * TAU + 0.5;
+      limb(ctx, x + Math.cos(a) * 5, y + Math.sin(a) * 5, x + Math.cos(a) * 11.5, y + Math.sin(a) * 11.5 + 1.5, 1.1, 1.3, P.iron);
+    }
+    paint(ctx, circle(x, y + 1, 9), P.iron, 0, 9, x, y + 1);
+    const rim = circle(x, y, 8.4);
+    paint(ctx, rim, P.iron, 0, 9, x, y, 0.6);
+    const lit = this.fire!.burning;
+    const inner = circle(x, y, 6.4);
+    ctx.fillStyle = lit ? '#2b1206' : '#0d0b09'; ctx.fill(inner);
+    ctx.save(); ctx.clip(inner);
+    for (let i = 0; i < 9; i++) {
+      const cx = x + (hash(this.id * 9 + i) - 0.5) * 9, cy = y + (hash(this.id * 4 + i) - 0.5) * 9;
+      ctx.fillStyle = lit ? (i % 3 ? '#1a0d06' : '#4a1c08') : (i % 2 ? '#1d1b18' : '#121110');
+      ctx.beginPath(); ctx.arc(cx, cy, 1.4 + hash(i + this.id) * 1.3, 0, TAU); ctx.fill();
+    }
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(220,210,190,0.25)'; ctx.lineWidth = 0.6;
+    ctx.beginPath(); ctx.arc(x, y, 7.6, Math.PI * 1.05, Math.PI * 1.65); ctx.stroke();
   }
   drawEmissive(ctx: CanvasRenderingContext2D, g: Game) {
     if (!this.fire!.burning) return;
@@ -362,8 +492,17 @@ export class Candles extends Entity {
     this.fire.burning = true;
   }
   draw(ctx: CanvasRenderingContext2D) {
-    ctx.fillStyle = '#5c544a';
-    for (const [ox, oy] of this.offs) ctx.fillRect(this.x + ox - 1.2, this.y + oy - 1.2, 2.4, 2.4);
+    for (let i = 0; i < this.offs.length; i++) {
+      const [ox, oy] = this.offs[i];
+      const x = this.x + ox, y = this.y + oy;
+      const h = 1.4 + hash(this.id * 7 + i) * 1.6;
+      // a puddle of old wax, the stub, its lit top
+      ctx.fillStyle = 'rgba(92,84,70,0.55)';
+      ctx.beginPath(); ctx.ellipse(x + 0.4, y + 1, 2.4 + hash(i) * 1.2, 1.8, hash(i + 3), 0, TAU); ctx.fill();
+      paint(ctx, rect(x - 1.25, y - h, 2.5, h + 1.2, 0.6), P.wax, 0, 2, x, y, 0.4);
+      paint(ctx, ellipse(x, y - h, 1.25, 0.8), P.waxtop, 0, 1.2, x, y - h, 0);
+      ctx.fillStyle = INK; ctx.fillRect(x - 0.2, y - h - 0.9, 0.4, 0.9);
+    }
   }
   drawEmissive(ctx: CanvasRenderingContext2D, g: Game) {
     for (let i = 0; i < this.offs.length; i++) {
@@ -383,10 +522,17 @@ export class Lamppost extends Entity {
     if (lit) this.light = makeLight(x, y, 240, [0.95, 0.78, 0.5], 0.9, 0.12, true);
   }
   draw(ctx: CanvasRenderingContext2D) {
-    ctx.fillStyle = SIL;
-    ctx.beginPath(); ctx.arc(this.x, this.y, 4, 0, TAU); ctx.fill();
-    ctx.strokeStyle = '#2e2a25'; ctx.lineWidth = 1;
-    ctx.strokeRect(this.x - 5, this.y - 5, 10, 10);
+    const x = this.x, y = this.y;
+    // a stepped plinth, the iron post, and the lantern cage seen from above
+    paint(ctx, rect(x - 5.5, y - 4.5, 11, 11, 1), P.stone, 0, 6, x, y + 1);
+    paint(ctx, circle(x, y + 1.5, 3.2), P.iron, 0, 3, x, y + 1.5, 0.6);
+    const cage = rect(x - 4, y - 4.5, 8, 8, 1.2);
+    paint(ctx, cage, P.iron, 0, 5, x, y - 0.5);
+    ctx.fillStyle = this.light ? '#5a4526' : '#100e0c';
+    ctx.fillRect(x - 2.6, y - 3.1, 5.2, 5.2);
+    line(ctx, P.iron.base, 0.8, x - 2.6, y - 0.5, x + 2.6, y - 0.5);
+    line(ctx, P.iron.base, 0.8, x, y - 3.1, x, y + 2.1);
+    paint(ctx, circle(x, y - 0.5, 1.4), P.iron, 0, 1.5, x, y - 0.5, 0.4);
   }
   drawEmissive(ctx: CanvasRenderingContext2D, g: Game) {
     if (!this.light) return;
@@ -521,16 +667,25 @@ export class Statue extends Entity {
     }
   }
   draw(ctx: CanvasRenderingContext2D) {
-    box(ctx, this.x, this.y, 10, 10, '#1a1918', '#3b3834');
+    block(ctx, this.x, this.y, 10, 10, P.stone, P.stonedark, 3, 1.5);
+    ctx.strokeStyle = 'rgba(0,0,0,0.4)'; ctx.lineWidth = 0.6;
+    ctx.strokeRect(this.x - 8, this.y - 8, 16, 13);
     ctx.save();
-    ctx.translate(this.x, this.y);
-    ctx.rotate(this.facing);
-    ctx.fillStyle = '#2a2826';
-    ctx.beginPath(); ctx.ellipse(0, 0, 5, 8, 0, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#383532';
-    ctx.beginPath(); ctx.arc(2, 0, 3.6, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#0a0908';
-    ctx.fillRect(4.6, -1.6, 1.4, 1.2); ctx.fillRect(4.6, 0.6, 1.4, 1.2);
+    ctx.translate(this.x, this.y - 1.5);
+    const rot = this.facing;
+    ctx.rotate(rot);
+    // a robed figure, hands together, head bowed toward you
+    paint(ctx, ellipse(-0.5, 0, 5, 7.6), P.stonelid, rot, 8);
+    ctx.globalAlpha = 0.6;
+    for (const yy of [-4, 0, 4]) line(ctx, '#0a0a09', 0.5, -4.5, yy, -1, yy * 0.8);
+    ctx.globalAlpha = 1;
+    limb(ctx, 0, -5, 4.5, -1, 1.4, 1.1, P.stonelid, rot);
+    limb(ctx, 0, 5, 4.5, 1, 1.4, 1.1, P.stonelid, rot);
+    paint(ctx, circle(2.2, 0, 3.4), P.stonelid, rot, 3.5, 2.2, 0, 0.7);
+    ctx.fillStyle = '#060606';
+    ctx.fillRect(4, -1.5, 1.1, 1); ctx.fillRect(4, 0.5, 1.1, 1);
+    // moss where water runs
+    ctx.fillStyle = 'rgba(70,90,55,0.35)'; ctx.beginPath(); ctx.ellipse(-3, 3, 2, 1.2, 0.5, 0, TAU); ctx.fill();
     ctx.restore();
   }
 }
@@ -545,11 +700,21 @@ export class Bed extends Entity {
   }
   interact(g: Game) { g.sleep(); }
   draw(ctx: CanvasRenderingContext2D) {
-    box(ctx, this.x, this.y, 9, 16, '#23190f', '#3b2c1d');
-    ctx.fillStyle = '#3a352c';
-    ctx.fillRect(this.x - 7, this.y - 14, 14, 7);
-    ctx.fillStyle = '#2a2620';
-    ctx.fillRect(this.x - 7, this.y - 5, 14, 19);
+    const x = this.x, y = this.y;
+    // frame with posts, a straw tick, a pillow, a heavy blanket turned down
+    paint(ctx, rect(x - 9, y - 16, 18, 32, 1), P.darkwood, 0, 16, x, y);
+    for (const [px, py] of [[x - 8, y - 15], [x + 8, y - 15], [x - 8, y + 15], [x + 8, y + 15]]) paint(ctx, circle(px, py, 1.6), P.wood, 0, 1.6, px, py, 0.5);
+    paint(ctx, rect(x - 7.2, y - 14, 14.4, 28, 2), P.linen, 0, 14, x, y, 0.5);
+    paint(ctx, rect(x - 5.5, y - 13, 11, 5.5, 2.5), P.pillow, 0, 6, x, y - 10, 0.5);
+    line(ctx, 'rgba(0,0,0,0.3)', 0.5, x - 3, y - 10.5, x + 2, y - 10);
+    const bl = new Path2D();
+    bl.moveTo(x - 7.4, y - 5); bl.quadraticCurveTo(x, y - 6.5, x + 7.4, y - 4.5); bl.lineTo(x + 7.4, y + 14.5); bl.lineTo(x - 7.4, y + 14.5); bl.closePath();
+    paint(ctx, bl, P.blanket, 0, 14, x, y + 5, 0.6);
+    paint(ctx, rect(x - 7.4, y - 5.6, 14.8, 2.6, 1), P.linen, 0, 7, x, y - 4.3, 0.4);
+    ctx.globalAlpha = 0.6;
+    line(ctx, '#0b0806', 0.6, x - 3, y - 1, x - 1.5, y + 13);
+    line(ctx, '#0b0806', 0.5, x + 3.5, y + 1, x + 2.5, y + 12);
+    ctx.globalAlpha = 1;
   }
 }
 
@@ -610,18 +775,36 @@ export class Dummy extends Entity {
     }
   }
   draw(ctx: CanvasRenderingContext2D) {
-    ctx.strokeStyle = '#3a2f1c';
-    ctx.lineWidth = 4;
-    ctx.lineCap = 'round';
+    const burnt = this.fire!.burning;
+    const straw = burnt ? P.char : P.straw;
     for (let i = 0; i < 2; i++) {
       if (!this.arms[i]) continue;
       const [x1, y1, x2, y2] = this.armPos(i);
-      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      limb(ctx, x1, y1, x2, y2, 2.4, 1.8, straw);
+      // twine bindings
+      for (const k of [0.35, 0.75]) {
+        const mx = x1 + (x2 - x1) * k, my = y1 + (y2 - y1) * k;
+        const a = Math.atan2(y2 - y1, x2 - x1) + Math.PI / 2;
+        line(ctx, '#20170c', 0.8, mx + Math.cos(a) * 2.4, my + Math.sin(a) * 2.4, mx - Math.cos(a) * 2.4, my - Math.sin(a) * 2.4);
+      }
+      ctx.strokeStyle = 'rgba(120,100,60,0.6)'; ctx.lineWidth = 0.4;
+      ctx.beginPath();
+      for (let s = -1; s <= 1; s++) { const a = Math.atan2(y2 - y1, x2 - x1); ctx.moveTo(x2, y2); ctx.lineTo(x2 + Math.cos(a + s * 0.4) * 3, y2 + Math.sin(a + s * 0.4) * 3); }
+      ctx.stroke();
     }
-    ctx.fillStyle = this.fire!.burning ? '#1a1008' : '#3a2f1c';
-    ctx.beginPath(); ctx.arc(this.x, this.y, 8, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#2a2214';
-    ctx.beginPath(); ctx.arc(this.x, this.y, 4, 0, TAU); ctx.fill();
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.wobble);
+    // a burlap sack stuffed with straw, stitched with a target
+    paint(ctx, circle(0, 0, 8), burnt ? P.char : P.burlap, this.wobble, 8);
+    ctx.strokeStyle = 'rgba(20,14,8,0.6)'; ctx.lineWidth = 0.5;
+    ctx.setLineDash([1, 1]);
+    ctx.beginPath(); ctx.arc(0, 0, 5.2, 0, TAU); ctx.stroke();
+    ctx.setLineDash([]);
+    line(ctx, 'rgba(90,20,14,0.7)', 0.8, -2.5, -2.5, 2.5, 2.5);
+    line(ctx, 'rgba(90,20,14,0.7)', 0.8, -2.5, 2.5, 2.5, -2.5);
+    paint(ctx, circle(0, 0, 1.6), P.darkwood, this.wobble, 1.6, 0, 0, 0.5);
+    ctx.restore();
   }
   onBurnOut(g: Game) { this.dead = true; g.scorch(this.x, this.y, 14); }
 }

@@ -25,7 +25,8 @@ On the title screen, **Delete** wipes your saved profile.
 | WASD | move (heavy; you accelerate and turn slowly) |
 | Mouse | face / aim |
 | Left mouse | attack (wind-up, swing, recover); hold to gather a heavier blow |
-| Right mouse | throw your held light |
+| Right mouse | raise your guard: block with your weapon (half the blow gets through) or a shield (none does); raise it just before a hit lands to parry and stun the attacker |
+| R | throw your held light |
 | Shift | sprint (loud, tiring) |
 | Ctrl / C | creep (silent, slow) |
 | Space | dodge while moving (brief invulnerability); shove when standing still |
@@ -33,12 +34,13 @@ On the title screen, **Delete** wipes your saved profile.
 | F | throw an oil flask |
 | G | strike and drop a flare (a bright red light that burns out) |
 | Q | use a bandage |
-| Tab / I | inventory (the world does not pause); double-click to use, right-click to drop |
-| Esc | pause: volume, soft shadows, controls |
+| Tab / I | inventory (the world does not pause): drag items onto the figure to wear them, between pockets to reorder, out of the satchel to drop them; double-click to use |
+| N | notebook: write your own notes, kept with your save |
+| Esc | pause: volume (all, music), soft shadows, controls |
 
 ## Design pillars
 
-- **Show, don't tell.** There's no health bar: pain shows as a red pulse at the screen edges and a heartbeat, exhaustion as breathing and a narrowing view, and a dying torch as a shrinking, guttering light. Scrolls are unidentified gibberish until you read them. Quests are kept as remembered lines of dialogue, not as a quest log.
+- **Show, don't tell.** There's no health bar: pain shows as a red pulse at the screen edges and a heartbeat, exhaustion as breathing and a narrowing view, and a dying torch as a shrinking, guttering light. Scrolls are unidentified gibberish until you read them. There is no quest log: you keep your own notebook.
 - **Light is the resource.** All lighting is raycast: every light builds a visibility polygon against the wall geometry and against movable occluders like crates, so shadows shift as you push things. What you can't see from where you stand is black. Creatures are silhouettes, and in the dark you may see only their eyes.
 - **Weight.** The player, monsters and props are physics bodies. Swings commit your body forward, blunt weapons stop on impact, and crates slide and keep sliding.
 - **Emergence.** Fire spreads by heat between flammable things (crates, barrels, webs, shelves, fungus, straw dummies, oil). Oil barrels explode. Water puts things out. Anything that slides into a chasm falls, monsters included.
@@ -46,7 +48,7 @@ On the title screen, **Delete** wipes your saved profile.
 ## What's in this first slice
 
 **Town (Burgenweist)**
-- Streets, a central plaza with The Abyss (fenced, with one gap), abandoned houses with collapsed walls, sparse lamp posts and dead ones.
+- Streets and worn lanes around a central plaza with The Abyss (fenced, with one gap). Buildings come in different shapes and sizes: a long archive with a pillared porch, a smithy with an open forge yard, an L-shaped shop with a striped market stall, a shut tavern, a roofless chapel, a graveyard, and houses that burned, collapsed or were boarded up. Hanging signs mark each trade; dead trees, a well, a broken cart and sparse lamp posts (some dead) fill the rest.
 - NPCs: **Hedda** (general goods), **Brann** (smith), **Ilse** (archivist and scrolls), the one who sits at the edge, and Pim.
 - Your **home**: a stash chest (persistent storage) and a bed (rest and save).
 - A **training yard** with straw dummies whose arms can be cut off, plus crates, barrels and a brazier to experiment with.

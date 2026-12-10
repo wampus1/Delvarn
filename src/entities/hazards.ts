@@ -1,3 +1,4 @@
+import { paint, line, circle, rect, T as P } from './paint';
 import { Body } from '../core/physics';
 import { Entity, Fire, Hit } from './entity';
 import type { Game } from '../game/game';
@@ -57,13 +58,16 @@ export class Door extends Entity {
     const hx = this.vertical ? 0 : -h, hy = this.vertical ? -h : 0;
     ctx.translate(hx, hy);
     ctx.rotate(this.swing * (Math.PI / 2) * 0.92);
-    ctx.fillStyle = this.fire!.burning ? '#1a0f08' : '#2a1d12';
-    ctx.strokeStyle = '#3e2d1c';
-    ctx.lineWidth = 1;
-    if (this.vertical) { ctx.fillRect(-3.5, 0, 7, TILE); ctx.strokeRect(-3.5, 0, 7, TILE); }
-    else { ctx.fillRect(0, -3.5, TILE, 7); ctx.strokeRect(0, -3.5, TILE, 7); }
-    ctx.fillStyle = '#4a4036';
-    if (this.vertical) ctx.fillRect(-1.5, TILE * 0.7, 3, 3); else ctx.fillRect(TILE * 0.7, -1.5, 3, 3);
+    const burnt = this.fire!.burning;
+    const L = TILE, W = 3.6;
+    // planks along the leaf, iron straps across, a ring pull near the free end
+    if (this.vertical) ctx.rotate(Math.PI / 2);
+    const leaf = rect(0, -W, L, W * 2, 0.8);
+    paint(ctx, leaf, burnt ? P.char : P.darkwood, 0, L / 2, L / 2, 0, 0.9);
+    line(ctx, 'rgba(0,0,0,0.5)', 0.5, 0.5, 0, L - 0.5, 0);
+    for (const k of [0.2, 0.75]) paint(ctx, rect(L * k - 1, -W, 2, W * 2, 0.3), P.iron, 0, 2, L * k, 0, 0.4);
+    paint(ctx, circle(L * 0.88, 0, 1.4), P.iron, 0, 1.4, L * 0.88, 0, 0.4);
+    paint(ctx, circle(0, 0, 1.8), P.iron, 0, 1.8, 0, 0, 0.5);
     ctx.restore();
   }
 }

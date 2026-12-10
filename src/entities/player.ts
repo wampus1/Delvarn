@@ -10,6 +10,7 @@ const easeOut = (t: number) => 1 - (1 - t) ** 3;
 import { makeLight } from '../render/lighting';
 import { ItemDrop, Projectile, SIL, drawFlame } from './props';
 import { T } from '../world/tilemap';
+import { paint, limb, line, circle, ellipse, rect, poly, INK, T as P } from './paint';
 
 type Phase = 'idle' | 'windup' | 'swing' | 'recover';
 
@@ -569,35 +570,91 @@ export class Player extends Entity {
     ctx.save();
     ctx.translate(-b.x, -b.y);
     this.drawWeapon(ctx, g, w);
+    {
+      const [gx, gy] = this.weaponLine(g);
+      const sa = a + Math.PI / 2;
+      const sx = b.x + Math.cos(sa) * 7, sy = b.y + Math.sin(sa) * 7;
+      if (fall <= 0) {
+        limb(ctx, sx, sy, gx, gy, 2.1, 1.6, P.cloth, 0);
+        paint(ctx, circle(gx, gy, 1.9), P.leather, 0, 2, gx, gy, 0.6);
+      }
+    }
     ctx.restore();
-    ctx.rotate(a + this.lean * 0.15);
+    const rot = a + this.lean * 0.15;
+    ctx.rotate(rot);
     if (this.dodgeT > 0) ctx.scale(1, 0.85);
     const bob = Math.sin(this.bob) * 0.6;
     const armor = g.profile.equip.armor ? ITEMS[g.profile.equip.armor.id].armor!.shape : null;
-    // cloak
-    ctx.fillStyle = SIL;
-    ctx.beginPath();
-    ctx.moveTo(-3, -9);
-    ctx.quadraticCurveTo(-15 - b.speed * 0.04, bob * 3, -3, 9);
-    ctx.closePath();
-    ctx.fill();
-    // shoulders
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 5.5, armor === 'plate' ? 10.5 : 9.5, 0, 0, TAU);
-    ctx.fill();
-    ctx.strokeStyle = armor === 'plate' ? '#4a4844' : armor === 'chain' ? '#3a3a3a' : '#27231e';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    // off-hand arm toward light
-    ctx.strokeStyle = SIL;
-    ctx.lineWidth = 3.5;
-    ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(1, -7); ctx.lineTo(5, -9); ctx.stroke();
-    // head + hood
-    ctx.fillStyle = '#0e0d0c';
-    ctx.beginPath(); ctx.arc(1.5, 0, 4.6, 0, TAU); ctx.fill();
-    ctx.strokeStyle = '#2b2620';
-    ctx.stroke();
+    const offIt = g.profile.equip.light;
+    const shieldDef = offIt ? ITEMS[offIt.id].shield : undefined;
+    // cloak: trails behind, swings with the stride, streams out at speed
+    const spd = Math.min(b.speed, 180);
+    const flow = -10.5 - spd * 0.035;
+    const sw = Math.sin(this.bob * 0.5) * 1.4 + this.lean * 1.5;
+    const cloak = new Path2D();
+    cloak.moveTo(0.5, -9.6);
+    cloak.bezierCurveTo(-4, -11.5, flow + 2, -8.5 + sw, flow, -3.5 + sw);
+    cloak.lineTo(flow - 1.8, -0.8 + sw);
+    cloak.lineTo(flow + 0.6, 0.6 + sw * 0.8);
+    cloak.lineTo(flow - 1.2, 3.2 + sw * 0.6);
+    cloak.bezierCurveTo(flow + 2, 8.5 + sw * 0.5, -4, 11.5, 0.5, 9.6);
+    cloak.closePath();
+    paint(ctx, cloak, P.cloak, rot, 11, -5, 0);
+    ctx.globalAlpha = 0.7;
+    line(ctx, INK, 0.7, -3, -5.5, flow + 3, -2.6 + sw);
+    line(ctx, INK, 0.7, -3.5, 1, flow + 2.5, 1.4 + sw * 0.8);
+    line(ctx, INK, 0.6, -3, 6, flow + 4, 4.5 + sw * 0.6);
+    ctx.globalAlpha = 1;
+    // off-hand arm: out to the light, or round to the shield
+    let ohx = 5, ohy = -9;
+    if (shieldDef) {
+      const k = this.guard;
+      ohx = 5 + (11 - this.guardKick * 3 - 2 - 5) * k; ohy = -9 + 9 * k * 0.75;
+    }
+    limb(ctx, 0, -7, ohx, ohy, 2, 1.6, P.cloth, rot);
+    paint(ctx, circle(ohx, ohy, 1.7), P.leather, rot, 2, ohx, ohy, 0.6);
+    // shoulders and torso
+    const torsoTone = armor === 'plate' ? P.iron : armor === 'chain' ? P.chain : armor === 'pad' ? P.leather : P.cloth;
+    const torso = ellipse(0, 0, 5.4 + bob * 0.2, armor === 'plate' ? 10.2 : 9.4);
+    paint(ctx, torso, torsoTone, rot, 9);
+    if (armor === 'chain') {
+      ctx.save(); ctx.clip(torso);
+      ctx.fillStyle = 'rgba(120,118,110,0.35)';
+      for (let yy = -9; yy <= 9; yy += 1.6) for (let xx = -5 + (Math.round(yy / 1.6) & 1) * 0.8; xx <= 5; xx += 1.6) ctx.fillRect(xx, yy, 0.6, 0.6);
+      ctx.restore();
+    } else if (armor === 'pad') {
+      ctx.globalAlpha = 0.6;
+      for (const yy of [-5, -1.5, 2, 5.5]) line(ctx, P.leather.lo, 0.5, -4.5, yy, 4.5, yy);
+      ctx.globalAlpha = 1;
+    }
+    // satchel strap across the chest, pouch at the hip
+    line(ctx, '#1a120b', 1.6, -4.2, -6.5, 3.8, 6.8);
+    line(ctx, 'rgba(120,90,60,0.4)', 0.4, -4.4, -6.9, 3.6, 6.4);
+    paint(ctx, rect(-5.6, 6.2, 4.2, 3.4, 1), P.leather, rot, 3, -3.5, 8, 0.6);
+    if (armor === 'plate') {
+      for (const s2 of [-1, 1]) {
+        const pd = new Path2D();
+        pd.ellipse(-0.4, s2 * 7.6, 3.6, 3, 0, 0, TAU);
+        paint(ctx, pd, P.iron, rot, 3.5, -0.4, s2 * 7.6, 0.7);
+        line(ctx, 'rgba(0,0,0,0.6)', 0.5, -3, s2 * 6.2, 2.4, s2 * 6.2);
+      }
+    }
+    // head in a peaked hood; a glint of face when there is flame to see it by
+    const hood = new Path2D();
+    hood.moveTo(-5.4, 0);
+    hood.quadraticCurveTo(-3.5, -4.6, 1.4, -4.7);
+    hood.arc(1.4, 0, 4.7, -Math.PI / 2, Math.PI / 2);
+    hood.quadraticCurveTo(-3.5, 4.6, -5.4, 0);
+    hood.closePath();
+    paint(ctx, hood, P.cloak, rot, 5, 0, 0);
+    line(ctx, 'rgba(0,0,0,0.55)', 0.6, -4.5, 0, -0.5, 0);
+    const face = ellipse(3.9, 0, 1.6, 2.7);
+    ctx.fillStyle = '#030202';
+    ctx.fill(face);
+    if (this.hasFlame(g)) {
+      ctx.fillStyle = `rgba(255,160,90,${0.22 + flicker(g.time * 1.3, this.id) * 0.12})`;
+      ctx.beginPath(); ctx.ellipse(4.3, -1.1, 0.9, 1.4, 0.3, 0, TAU); ctx.fill();
+    }
     ctx.restore();
     // off-hand: a light, or a shield
     const it = g.profile.equip.light;
@@ -622,23 +679,25 @@ export class Player extends Entity {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(a + (1 - k) * -0.6);
-    const wood = '#2a1f15', rim = '#4b443b', boss = '#57514a';
-    ctx.lineWidth = 1.4;
-    ctx.strokeStyle = rim;
-    ctx.fillStyle = wood;
+    const rot = a + (1 - k) * -0.6;
     if (shape === 'buckler') {
-      ctx.beginPath(); ctx.ellipse(0, 0, 2.6, 6.5, 0, 0, TAU); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = boss; ctx.beginPath(); ctx.arc(0.6, 0, 1.6, 0, TAU); ctx.fill();
+      paint(ctx, ellipse(0, 0, 2.8, 6.6), P.wood, rot, 6);
+      ctx.strokeStyle = P.iron.base; ctx.lineWidth = 0.9;
+      ctx.beginPath(); ctx.ellipse(0, 0, 2.3, 6, 0, 0, TAU); ctx.stroke();
+      paint(ctx, circle(0.7, 0, 1.7), P.iron, rot, 2, 0.7, 0, 0.5);
     } else if (shape === 'kite') {
-      ctx.beginPath();
-      ctx.moveTo(-1.5, -7.5); ctx.quadraticCurveTo(3.2, -7, 3.2, 0); ctx.quadraticCurveTo(3.2, 7, -1.5, 9.5);
-      ctx.lineTo(-1.5, -7.5); ctx.closePath(); ctx.fill(); ctx.stroke();
-      ctx.strokeStyle = '#3a332b'; ctx.lineWidth = 0.8;
-      ctx.beginPath(); ctx.moveTo(1.2, -5); ctx.lineTo(1.2, 6); ctx.stroke();
+      const pth = new Path2D();
+      pth.moveTo(-1.5, -7.5); pth.quadraticCurveTo(3.4, -7, 3.4, 0); pth.quadraticCurveTo(3.4, 7, -1.5, 9.8);
+      pth.lineTo(-1.5, -7.5); pth.closePath();
+      paint(ctx, pth, P.leather, rot, 8);
+      ctx.save(); ctx.clip(pth);
+      ctx.fillStyle = 'rgba(90,30,20,0.55)'; ctx.fillRect(-2, -1.2, 6, 2.4);
+      ctx.restore();
+      line(ctx, P.iron.hi, 0.6, 1.4, -6, 1.4, 7);
     } else {
-      ctx.fillRect(-2, -12, 4.5, 24); ctx.strokeRect(-2, -12, 4.5, 24);
-      ctx.strokeStyle = '#3a332b'; ctx.lineWidth = 0.8;
-      for (const yy of [-6, 0, 6]) { ctx.beginPath(); ctx.moveTo(-2, yy); ctx.lineTo(2.5, yy); ctx.stroke(); }
+      paint(ctx, rect(-2, -12, 4.6, 24, 0.8), P.darkwood, rot, 12);
+      for (const yy of [-7, 0, 7]) line(ctx, P.iron.base, 1, -1.6, yy, 2.2, yy);
+      for (const yy of [-7, 0, 7]) { ctx.fillStyle = P.iron.hi; ctx.fillRect(1.6, yy - 0.4, 0.8, 0.8); }
     }
     ctx.restore();
   }
@@ -654,43 +713,69 @@ export class Player extends Entity {
     ctx.strokeStyle = '#2f2a24';
     ctx.lineWidth = 1;
     ctx.lineCap = 'round';
-    // arm reaching to grip
-    ctx.strokeStyle = SIL; ctx.lineWidth = 3.5;
-    ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(0, 0); ctx.stroke();
     ctx.lineWidth = 1;
     ctx.strokeStyle = '#3a342c';
-    const metal = '#2d2b28';
+    const M = P.iron, H = P.darkwood, r = ang;
+    const edge = (x0: number, y0: number, x1: number, y1: number) => line(ctx, 'rgba(210,205,190,0.5)', 0.45, x0, y0, x1, y1);
     switch (w.shape) {
-      case 'sword': case 'dagger':
-        ctx.fillStyle = metal; ctx.fillRect(4, -1.6, len - 4, 3.2); ctx.strokeRect(4, -1.6, len - 4, 3.2);
-        ctx.fillStyle = SIL; ctx.fillRect(2, -4, 2.5, 8); break;
-      case 'axe':
-        ctx.fillStyle = '#1e170f'; ctx.fillRect(0, -1.3, len, 2.6);
-        ctx.fillStyle = metal; ctx.beginPath(); ctx.moveTo(len - 8, 0); ctx.lineTo(len - 2, -8); ctx.lineTo(len + 2, -7); ctx.lineTo(len, 0); ctx.fill(); ctx.stroke(); break;
+      case 'sword': case 'dagger': {
+        paint(ctx, rect(-1, -1, 5, 2, 0.6), P.leather, r, 3, 1.5, 0, 0.6);
+        paint(ctx, poly(4, -1.5, len - 3, -1.5, len + 1, 0, len - 3, 1.5, 4, 1.5), M, r, len / 2, len / 2, 0, 0.7);
+        line(ctx, 'rgba(0,0,0,0.5)', 0.5, 6, 0, len - 5, 0);
+        edge(5, -1.2, len - 2, -1.2);
+        paint(ctx, rect(2.6, -4.2, 2, 8.4, 0.6), P.brass, r, 4, 3.6, 0, 0.6);
+        break;
+      }
+      case 'axe': {
+        paint(ctx, rect(0, -1.3, len, 2.6, 1), H, r, len / 2, len / 2, 0, 0.6);
+        const hd = poly(len - 8, -0.5, len - 4, -8.5, len + 2.5, -7.5, len + 0.5, -1.5, len, 1.5);
+        paint(ctx, hd, M, r, 6, len - 2, -4, 0.7);
+        edge(len - 3.6, -8, len + 2, -7.2);
+        break;
+      }
       case 'cleaver':
-        ctx.fillStyle = '#1e170f'; ctx.fillRect(0, -1.5, 8, 3);
-        ctx.fillStyle = metal; ctx.fillRect(8, -6, len - 8, 8); ctx.strokeRect(8, -6, len - 8, 8); break;
+        paint(ctx, rect(0, -1.5, 8, 3, 1), P.leather, r, 4, 4, 0, 0.6);
+        paint(ctx, poly(8, -6.5, len, -5, len + 1, 2, 8, 2), M, r, len / 2, len / 2, -2, 0.7);
+        edge(9, -6.2, len, -4.7);
+        ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(len - 3, -3.2, 0.9, 0, TAU); ctx.fill();
+        break;
       case 'cudgel':
-        ctx.fillStyle = '#1e170f'; ctx.beginPath(); ctx.moveTo(0, -1.5); ctx.lineTo(len, -3.5); ctx.lineTo(len, 3.5); ctx.lineTo(0, 1.5); ctx.fill(); ctx.stroke(); break;
+        paint(ctx, poly(0, -1.5, len, -3.8, len + 1, 0, len, 3.8, 0, 1.5), H, r, len / 2, len / 2, 0, 0.7);
+        for (const kx of [0.55, 0.75, 0.9]) { ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(len * kx, (kx - 0.7) * 6, 0.7, 0, TAU); ctx.fill(); }
+        break;
       case 'mace':
-        ctx.fillStyle = '#1e170f'; ctx.fillRect(0, -1.3, len - 4, 2.6);
-        ctx.fillStyle = metal; ctx.beginPath(); ctx.arc(len - 3, 0, 4.5, 0, TAU); ctx.fill(); ctx.stroke(); break;
+        paint(ctx, rect(0, -1.3, len - 4, 2.6, 1), H, r, len / 2, len / 2, 0, 0.6);
+        for (let i = 0; i < 6; i++) { const q = (i / 6) * TAU; paint(ctx, poly(len - 3 + Math.cos(q - 0.3) * 4, Math.sin(q - 0.3) * 4, len - 3 + Math.cos(q) * 6.4, Math.sin(q) * 6.4, len - 3 + Math.cos(q + 0.3) * 4, Math.sin(q + 0.3) * 4), M, r, 6, len - 3, 0, 0.5); }
+        paint(ctx, circle(len - 3, 0, 4.4), M, r, 4.5, len - 3, 0, 0.7);
+        break;
       case 'spear':
-        ctx.fillStyle = '#1e170f'; ctx.fillRect(-10, -1.1, len + 10, 2.2);
-        ctx.fillStyle = metal; ctx.beginPath(); ctx.moveTo(len + 8, 0); ctx.lineTo(len, -3); ctx.lineTo(len, 3); ctx.fill(); ctx.stroke();
-        ctx.fillRect(len - 3, -4, 1.5, 8); break;
+        paint(ctx, rect(-10, -1.1, len + 10, 2.2, 1), H, r, len / 2, len / 2 - 5, 0, 0.6);
+        paint(ctx, poly(len + 9, 0, len + 1, -3.2, len - 2, 0, len + 1, 3.2), M, r, 5, len + 3, 0, 0.7);
+        edge(len + 1.5, -2.8, len + 8, -0.3);
+        line(ctx, '#4a1d14', 1.3, len - 4, -1.6, len - 4, 1.6);
+        break;
       case 'sickle':
-        ctx.fillStyle = '#1e170f'; ctx.fillRect(0, -1.2, len * 0.55, 2.4);
-        ctx.strokeStyle = metal; ctx.lineWidth = 2.4;
-        ctx.beginPath(); ctx.arc(len * 0.55 + 4, -4, 7, Math.PI * 0.55, Math.PI * 1.9, true); ctx.stroke(); break;
+        paint(ctx, rect(0, -1.2, len * 0.55, 2.4, 1), H, r, len / 3, len / 4, 0, 0.6);
+        ctx.strokeStyle = INK; ctx.lineWidth = 3.6;
+        ctx.beginPath(); ctx.arc(len * 0.55 + 4, -4, 7, Math.PI * 0.55, Math.PI * 1.9, true); ctx.stroke();
+        ctx.strokeStyle = M.hi; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(len * 0.55 + 4, -4, 7, Math.PI * 0.55, Math.PI * 1.9, true); ctx.stroke();
+        break;
       case 'hammer':
-        ctx.fillStyle = '#1e170f'; ctx.fillRect(-4, -1.4, len, 2.8);
-        ctx.fillStyle = metal; ctx.fillRect(len - 6, -7, 9, 14); ctx.strokeRect(len - 6, -7, 9, 14); break;
+        paint(ctx, rect(-4, -1.4, len, 2.8, 1), H, r, len / 2, len / 2 - 2, 0, 0.6);
+        paint(ctx, rect(len - 6, -7.5, 9, 15, 1.2), M, r, 8, len - 1.5, 0, 0.8);
+        line(ctx, 'rgba(0,0,0,0.5)', 0.6, len - 6, -3.5, len + 3, -3.5);
+        line(ctx, 'rgba(0,0,0,0.5)', 0.6, len - 6, 3.5, len + 3, 3.5);
+        edge(len - 5.4, -7, len + 2.4, -7);
+        break;
       case 'crossbow':
-        ctx.fillStyle = '#1e170f'; ctx.fillRect(-4, -1.5, len, 3);
-        ctx.strokeStyle = '#2d2b28'; ctx.lineWidth = 2;
+        paint(ctx, rect(-4, -1.6, len, 3.2, 1), H, r, len / 2, len / 2 - 2, 0, 0.6);
+        ctx.strokeStyle = INK; ctx.lineWidth = 3.2;
         ctx.beginPath(); ctx.arc(len - 10, 0, 9, -1.2, 1.2); ctx.stroke();
-        if (this.phase === 'idle' && countItem(g.profile, 'bolts') > 0) { ctx.strokeStyle = '#3a342c'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(len + 2, 0); ctx.stroke(); }
+        ctx.strokeStyle = M.hi; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.arc(len - 10, 0, 9, -1.2, 1.2); ctx.stroke();
+        line(ctx, 'rgba(200,190,160,0.5)', 0.4, len - 10 + Math.cos(-1.2) * 9, Math.sin(-1.2) * 9, 2, 0, len - 10 + Math.cos(1.2) * 9, Math.sin(1.2) * 9);
+        if (this.phase === 'idle' && countItem(g.profile, 'bolts') > 0) line(ctx, '#3a342c', 1, 0, 0, len + 2, 0);
         break;
     }
     ctx.restore();
